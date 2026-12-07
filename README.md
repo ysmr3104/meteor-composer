@@ -102,7 +102,7 @@ for f in tests/ut/*.js; do node "$f"; done
 
 | プロジェクト | 内容 |
 |---|---|
-| [manual-image-solver](https://github.com/ysmr3104/manual-image-solver) | 手動プレートソルバー |
+| [star-pin-wcs](https://github.com/ysmr3104/star-pin-wcs) | 手動プレートソルバー（StarPinWCS。旧 Manual Image Solver） |
 | [split-image-solver](https://github.com/ysmr3104/split-image-solver) | 広角星野写真向け分割プレートソルバー |
 
 ## ライセンス
