@@ -34,7 +34,7 @@
 
 // --- Configuration ---------------------------------------------------------
 
-var DATA_ROOT = "/Volumes/Extreme SSD/pi_works/meteor-composer-test/test-sky";
+var DATA_ROOT = "/Volumes/main_SSD/pi_works/meteor-composer-test/test-sky";
 var REGISTERED_DIR = DATA_ROOT + "/registered/Light_BIN-1_6024x4024_EXPOSURE-13.00s_FILTER-NoFilter_RGB";
 var MASTER_PATH = DATA_ROOT + "/master/masterLight_BIN-1_6024x4024_EXPOSURE-13.00s_FILTER-NoFilter_RGB.xisf";
 
