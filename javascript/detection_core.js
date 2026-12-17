@@ -756,6 +756,9 @@ function detectCandidates(field, options, mask) {
 
    return {
       candidates: merged,
+      // Before merging, and only when asked: what candidatesAtElongation needs
+      // to answer "and at a different limit?" without reading the frame again.
+      raw: opt.returnRaw ? candidates : null,
       level: th.level,
       sigma: th.stats.sigma,
       median: th.stats.median,
@@ -857,6 +860,25 @@ function autoElongation(elongations) {
             population: usable.length, outliers: outliers.length };
 }
 
+// The candidates a run at `minElongation` would have produced, from the
+// un-merged candidates of a run at a LOWER limit (detectCandidates with
+// returnRaw). Same gate, same merge, so the result is exactly what detecting
+// again at that limit gives - which is the property the automatic setting
+// relies on, and the one the Small tests hold it to.
+//
+// Only valid from a limit at or below `minElongation`: a component that failed
+// the lower limit is not in `raw` to be found.
+function candidatesAtElongation(raw, minElongation) {
+   var kept = [];
+   for (var i = 0; i < raw.length; ++i) {
+      if (raw[i].elongation >= minElongation) {
+         kept.push(raw[i]);
+      }
+   }
+   var merged = mergeCollinearFragments(kept);
+   return { candidates: merged, fragmentsMerged: kept.length - merged.length };
+}
+
 // candidate_ops.js is a sibling module. Under PJSR the #include concatenation
 // puts its functions in the same global scope; under Node it has to be
 // required. Same shape as composition.js's trailMaskFunctions().
@@ -900,6 +922,7 @@ if (typeof module !== "undefined") {
       mergeCollinearFragments: mergeCollinearFragments,
       AUTO_ELONGATION: AUTO_ELONGATION,
       autoElongation: autoElongation,
+      candidatesAtElongation: candidatesAtElongation,
       DEFAULT_OPTIONS: DEFAULT_OPTIONS
    };
 }

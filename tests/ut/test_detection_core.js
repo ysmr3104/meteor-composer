@@ -865,6 +865,44 @@ suite("detectCandidates: elongations are collected only when asked", function ()
 
 
 
+suite("candidatesAtElongation: selecting again equals detecting again", function () {
+   // The property the automatic setting stands on. A field with trails of
+   // different elongation, a broken one (two collinear halves, so the merge has
+   // work to do) and noise, so there are components on both sides of every limit.
+   var f = syn.makeField(400, 260, 0);
+   syn.addGaussianNoise(f, 0.002, 91);
+   syn.addLine(f, 20, 30, 220, 60, 2.0, 0.05);     // long, clear
+   syn.addLine(f, 40, 120, 90, 128, 2.0, 0.05);    // shorter
+   syn.addLine(f, 140, 150, 200, 160, 2.0, 0.05);  // broken: first half
+   syn.addLine(f, 212, 162, 270, 172, 2.0, 0.05);  // broken: second half
+   // Fat ones, so there are components between the limits being compared: from
+   // the fixture's measured elongations, about 5.8, 4.9 and 4.4.
+   syn.addLine(f, 300, 20, 324, 20, 4.0, 0.05);
+   syn.addLine(f, 300, 70, 328, 70, 5.0, 0.05);
+   syn.addLine(f, 300, 120, 324, 120, 5.0, 0.05);
+   var base = { k: 5, minPixels: 12, minLength: 10 };
+   var floorOpts = { k: 5, minPixels: 12, minLength: 10, minElongation: 4.0, returnRaw: true };
+   var low = core.detectCandidates(f, floorOpts);
+   ok(Array.isArray(low.raw) && low.raw.length >= 3, "raw candidates are returned when asked (" + (low.raw ? low.raw.length : 0) + ")");
+   ok(core.detectCandidates(f, base).raw === null, "and not otherwise");
+   var counts = [];
+   [4.0, 4.5, 5.0, 5.5, 6.0].forEach(function (limit) {
+      counts.push(core.candidatesAtElongation(low.raw, limit).candidates.length);
+   });
+   ok(counts[0] > counts[counts.length - 1],
+      "the limits matter in this field, so the comparison is not vacuous (" + counts.join(", ") + ")");
+   [4.0, 4.5, 5.0, 5.5, 6.0].forEach(function (limit) {
+      var direct = core.detectCandidates(f, { k: 5, minPixels: 12, minLength: 10, minElongation: limit });
+      var again = core.candidatesAtElongation(low.raw, limit);
+      ok(JSON.stringify(again.candidates) === JSON.stringify(direct.candidates),
+         "limit " + limit + ": the same candidates (" + again.candidates.length + " vs " + direct.candidates.length + ")");
+      ok(again.fragmentsMerged === direct.fragmentsMerged,
+         "limit " + limit + ": the same number of fragments merged");
+   });
+});
+
+
+
 console.log("\n============================================");
 console.log("passed: " + passed + "  failed: " + failed);
 if (failed > 0) {

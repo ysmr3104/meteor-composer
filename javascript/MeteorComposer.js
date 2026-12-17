@@ -3700,6 +3700,7 @@ var MeteorComposerDialog = class extends Dialog {
       var detectFrame = function (name, i, frameOptions, withColours) {
          var record = { file: name, candidates: [] };
          var elongations = null;
+         var raw = null;
          try {
             var found = withFrame(self.registeredDir + "/" + name, SCREEN_FACTOR,
                function (field, image) {
@@ -3731,13 +3732,14 @@ var MeteorComposerDialog = class extends Dialog {
                // count without re-running the detection.
                record.fragmentsMerged = r.fragmentsMerged;
                elongations = r.elongations;
+               raw = r.raw;
             } else {
                record.error = "could not open";
             }
          } catch (e) {
             record.error = "" + e;
          }
-         return { record: record, elongations: elongations };
+         return { record: record, elongations: elongations, raw: raw };
       };
 
       // `group` holds the directory's name, matching what
@@ -3758,20 +3760,25 @@ var MeteorComposerDialog = class extends Dialog {
 
       if (auto) {
          // Pass 1: every frame, at the lowest limit the automatic setting may
-         // reach, collecting the shape of everything found. Colours are left
-         // for pass 2, which only has to revisit the frames that matter.
+         // reach, collecting the shape of everything found and keeping the
+         // candidates themselves, un-merged. Nothing is measured for colour
+         // yet: that needs pixels, and which frames need it is not known until
+         // the limit is.
          var floorOptions = {};
          for (var key in options) {
             floorOptions[key] = options[key];
          }
          floorOptions.minElongation = AUTO_ELONGATION.floor;
          floorOptions.collectElongations = true;
+         floorOptions.returnRaw = true;
+         var rawByFrame = [];
          for (var a = 0; a < frames.length; ++a) {
             if (this.cancelRequested) {
                break;
             }
             var first = detectFrame(frames[a], a, floorOptions, false);
             results.frames.push(first.record);
+            rawByFrame.push(first.raw);
             if (first.elongations !== null) {
                for (var e = 0; e < first.elongations.length; ++e) {
                   everyElongation.push(first.elongations[e]);
@@ -3794,37 +3801,47 @@ var MeteorComposerDialog = class extends Dialog {
                             + (this.autoResult.rawValue !== null
                                ? ", read " + this.autoResult.rawValue.toFixed(2) : "") + ")");
             this.showDetectState();
-            // Pass 2: only frames that had a candidate even at the lowest limit
-            // can have one at the chosen limit, so only those are read again.
-            // Detecting them with the chosen limit gives exactly what a manual
-            // run at that value would give.
-            var revisit = 0;
+            // The chosen limit is never below the lowest one pass 1 used (the
+            // setting is clamped to it), so every candidate at the chosen limit
+            // is among the ones pass 1 kept. Selecting and merging them again
+            // gives exactly what detecting at that limit would, without reading
+            // any frame.
+            var toMeasure = [];
             for (var c = 0; c < results.frames.length; ++c) {
-               if (results.frames[c].candidates && results.frames[c].candidates.length > 0) {
-                  ++revisit;
+               var raw = rawByFrame[c];
+               if (raw === null || raw === undefined) {
+                  results.frames[c].candidates = [];
+                  continue;
+               }
+               var at = candidatesAtElongation(raw, this.autoResult.value);
+               results.frames[c].candidates = at.candidates;
+               results.frames[c].fragmentsMerged = at.fragmentsMerged;
+               if (at.candidates.length > 0) {
+                  toMeasure.push(c);
                }
             }
-            var done = 0;
-            for (var f = 0; f < results.frames.length; ++f) {
+            rawByFrame = null;
+            // Pass 2: only the frames that ended up with a candidate are read
+            // again, and only to measure each trail's colour.
+            for (var m = 0; m < toMeasure.length; ++m) {
                if (this.cancelRequested) {
                   break;
                }
-               var rec = results.frames[f];
-               if (!rec.candidates || rec.candidates.length === 0) {
-                  continue;
+               var rec = results.frames[toMeasure[m]];
+               try {
+                  withFrame(this.registeredDir + "/" + rec.file, SCREEN_FACTOR,
+                     function (field, image) {
+                        attachColours(image, rec.candidates, SCREEN_FACTOR);
+                        return null;
+                     });
+               } catch (err) {
+                  rec.error = "" + err;
                }
-               var again = detectFrame(rec.file, f, options, true);
-               results.frames[f] = again.record;
-               ++done;
-               this.progressLabel.text = "Measuring candidates " + done + " / " + revisit
-                                       + "   (pass 2 of 2)";
+               this.progressLabel.text = "Measuring candidates " + (m + 1) + " / "
+                                       + toMeasure.length + "   (pass 2 of 2)";
                CoreApplication.processEvents();
             }
-            for (var w = 0; w < results.frames.length; ++w) {
-               if (results.frames[w].candidates && results.frames[w].candidates.length > 0) {
-                  ++withCandidates;
-               }
-            }
+            withCandidates = toMeasure.length;
          }
       } else {
          for (var i = 0; i < frames.length; ++i) {
