@@ -2422,6 +2422,12 @@ var MeteorComposerDialog = class extends Dialog {
    // The pair is written from here and only here (see the coordinate-system
    // radios for why).
    setDetectMode(mode) {
+      // Assigning `checked` fires onCheck, which lands back here - and, without
+      // this guard, goes round until the stack runs out. showDetectState writes
+      // the pair, so a call that arrives while it is writing has nothing to add.
+      if (this._settingDetectMode) {
+         return;
+      }
       this.detectMode = (mode === "auto") ? "auto" : "manual";
       this.showDetectState();
       this.saveDetectSetting();
@@ -2457,8 +2463,13 @@ var MeteorComposerDialog = class extends Dialog {
    // Everything the Detect row shows, from the model.
    showDetectState() {
       var auto = (this.detectMode === "auto");
-      this.detectManualRadio.checked = !auto;
-      this.detectAutoRadio.checked = auto;
+      this._settingDetectMode = true;
+      try {
+         this.detectManualRadio.checked = !auto;
+         this.detectAutoRadio.checked = auto;
+      } finally {
+         this._settingDetectMode = false;
+      }
       this.elongCell.edit.text = this.elongLimit.toFixed(1);
       this.thresholdCell.edit.text = this.thresholdSigma.toFixed(1);
       // Ground-truth mode detects with its own deliberately loose settings, and
