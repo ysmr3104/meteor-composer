@@ -47,7 +47,7 @@ MeteorComposer は、一眼カメラで撮影した流星群の連番画像か�
 | `javascript/classifier.js` | 固定構造・軌跡・色によるスコアリング（純粋 JS） | 実装済み |
 | `javascript/trail_mask.js` | corridor と、光から作るマスク（純粋 JS） | 実装済み |
 | `javascript/composition.js` | フィット・局所背景・加算合成（純粋 JS） | 実装済み |
-| `javascript/MeteorComposer.js` | UI とパイプライン統合（PJSR） | 実装済み・**GUI 実動作を確認済み**（ただし `Detect` 行〔2 つの限界値と自動〕は **GUI 未確認**。検出コアと自動算出は実データで確認済み → [ADR 0002](docs/adr/0002-detection-settings.md)） |
+| `javascript/MeteorComposer.js` | UI とパイプライン統合（PJSR） | 実装済み・**GUI 実動作を確認済み**（`Detect` 行〔2 つの限界値と自動〕も 2026-12-18 に GUI と実データ 654 枚で確認済み → [ADR 0002](docs/adr/0002-detection-settings.md)） |
 | `tests/ut/*.js` | Small テスト（1001 アサーション） | 全通過 |
 | `tests/pjsr/probe_*.js` | PJSR API・プレビュー・色・回転・チャンネル書き戻しの実測 | 完了 |
 | `tests/pjsr/probe_trail_profile.js` / `probe_trail_flare.js` | 流星光の広がりの実測（マスク寸法の根拠） | 完了 |
@@ -215,7 +215,7 @@ tools/run-remote.sh --fetch tests/eval/baseline.json     # 成果物を持ち帰
 
 ## 配布時の注意
 
-**public・1.2.0 配信済みです（2026-08-30）。** main は保護済み（PR 必須・承認 0 件・管理者にも強制・force push 禁止・ブランチ削除禁止）。`pixinsight-scripts/integrate.sh` の `SOURCES` にも追加済みで、配信の実地確認（zip をダウンロードして SHA1 照合・旧版が 404・紹介ページの反映）まで済んでいます。
+**public。1.2.0 を 2026-08-30 に配信し、1.3.0（Detect 行の追加）を 2026-12-18 に配信しました。** main は保護済み（PR 必須・承認 0 件・管理者にも強制・force push 禁止・ブランチ削除禁止）。`pixinsight-scripts/integrate.sh` の `SOURCES` にも追加済みで、配信の実地確認（zip をダウンロードして SHA1 照合・旧版が 404・紹介ページの反映）まで済んでいます。
 
 > 2026-08-17 の時点では「Stage 4 まで実装してから公開する。当面 private のままなので署名・ビルド・配信は行わない」と書いてありました。**その状態はとうに過ぎています。** 経緯は [docs/requirements.md](docs/requirements.md) 9 章にあります。
 
