@@ -5,10 +5,10 @@
       <brief_description>Detect, screen and composite meteors in PixInsight</brief_description>
    </description>
    <platform os="all" arch="noarch" version="1.9.4:9.9.9">
-      <package fileName="MeteorComposer-1.2.0.zip"
-               sha1="8bd94c5d4ea558f8d10461627c32f8a766418505"
+      <package fileName="MeteorComposer-1.3.0.zip"
+               sha1="0411ae74912970984c539d5f22b65e7b659460be"
                type="script"
-               releaseDate="20260830">
+               releaseDate="20261218">
          <title>MeteorComposer</title>
          <description>
             <p>Detect meteors across a night of registered frames, screen the candidates by eye, and composite the accepted ones onto a master light.</p>
