@@ -691,13 +691,26 @@ function detectCandidates(field, options, mask) {
    var cc = connectedComponents(th.binary, field.width, field.height, opt.connectivity);
 
    var candidates = [];
+   // Only when asked: the elongation of every component big enough to count as
+   // a population, whether or not it passes the shape test. The automatic
+   // elongation limit is read from this distribution (see autoElongation).
+   var elongations = opt.collectElongations ? [] : null;
+   var floorPixels = opt.collectElongations
+      ? Math.min(opt.minPixels, AUTO_ELONGATION.populationMinPixels)
+      : opt.minPixels;
    for (var i = 0; i < cc.components.length; ++i) {
       var pixels = cc.components[i].pixels;
-      if (pixels.length < opt.minPixels) {
+      if (pixels.length < floorPixels) {
          continue;
       }
       var m = computeMoments(pixels, true);
       if (m === null) {
+         continue;
+      }
+      if (elongations !== null && pixels.length >= AUTO_ELONGATION.populationMinPixels) {
+         elongations.push(m.elongation);
+      }
+      if (pixels.length < opt.minPixels) {
          continue;
       }
       var ends = computeEndpoints(pixels, m);
@@ -747,9 +760,101 @@ function detectCandidates(field, options, mask) {
       sigma: th.stats.sigma,
       median: th.stats.median,
       componentCount: cc.components.length,
+      elongations: elongations,
       noDataSamples: noData.emptyCount,
       fragmentsMerged: candidates.length - merged.length
    };
+}
+
+// --- Automatic elongation limit --------------------------------------------
+//
+// The shape test (minElongation) sits on a cliff. Measured on the 2026-08-12
+// session, four of the 31 labelled meteors have an elongation between 6.2 and
+// 6.95, and a limit of 7 loses them. A limit that follows the night instead of
+// being fixed was asked for by someone whose frames missed a trail at 5.15.
+//
+// How it is read: almost everything the detector finds is noise, and its
+// elongation is a tight, roughly log-normal bunch near 2.3. A trail is an
+// OUTLIER of that bunch. So the outliers - and only the outliers - are
+// collected, and the limit is a low percentile of them. This is deliberately
+// not a percentile of the whole population, which is set by the noise and the
+// scenery and says nothing about where the trails start.
+//
+// Measured on that session (population: components of at least 6 samples):
+//   outliers beyond 3.5 robust sigma: 1069
+//   10th percentile of them:          6.01  - the hand-tuned default, found
+//                                              without being told.
+// The result is sensitive to the outlier cut (4 robust sigma gives 7.25, which
+// loses meteors), so it is clamped, and the clamp is one-sided on purpose: the
+// automatic limit may go LOWER than the default to catch fainter trails, never
+// higher. Raising it is the one direction that costs meteors silently.
+var AUTO_ELONGATION = {
+   populationMinPixels: 6,   // components counted in the distribution
+   outlierSigma: 3.5,        // robust sigmas above the median (log scale)
+   percentile: 10,           // of the outliers
+   floor: 4.0,               // never below this
+   ceiling: 6.0,             // never above this: the default
+   minPopulation: 2000,      // fewer than this and the distribution means nothing
+   minOutliers: 30
+};
+
+function percentileOfSorted(sorted, p) {
+   var pos = (sorted.length - 1) * p / 100;
+   var lo = Math.floor(pos), hi = Math.ceil(pos);
+   return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+// elongations: every component's elongation over the whole night.
+// Returns { value, mode, reason, rawValue, cut, population, outliers }.
+//   mode "auto"     - the value was read from the data
+//   mode "fallback" - there was too little to read, and `value` is the default
+function autoElongation(elongations) {
+   var cfg = AUTO_ELONGATION;
+   var fallback = function (reason, n) {
+      return { value: DEFAULT_OPTIONS.minElongation, mode: "fallback",
+               reason: reason, rawValue: null, cut: null,
+               population: n, outliers: 0 };
+   };
+   var usable = [];
+   for (var i = 0; i < elongations.length; ++i) {
+      var e = elongations[i];
+      if (e > 0 && isFinite(e)) {
+         usable.push(e);
+      }
+   }
+   if (usable.length < cfg.minPopulation) {
+      return fallback("only " + usable.length + " components to learn from", usable.length);
+   }
+   var logs = new Array(usable.length);
+   for (var j = 0; j < usable.length; ++j) {
+      logs[j] = Math.log(usable[j]);
+   }
+   var centre = medianOf(logs);
+   var devs = new Array(logs.length);
+   for (var q = 0; q < logs.length; ++q) {
+      devs[q] = Math.abs(logs[q] - centre);
+   }
+   var sigma = 1.4826 * medianOf(devs);
+   if (!(sigma > 0)) {
+      return fallback("the elongations barely vary", usable.length);
+   }
+   var cut = Math.exp(centre + cfg.outlierSigma * sigma);
+   var outliers = [];
+   for (var k = 0; k < usable.length; ++k) {
+      if (usable[k] > cut) {
+         outliers.push(usable[k]);
+      }
+   }
+   if (outliers.length < cfg.minOutliers) {
+      return fallback("only " + outliers.length + " outliers to learn from", usable.length);
+   }
+   outliers.sort(function (a, b) { return a - b; });
+   var raw = percentileOfSorted(outliers, cfg.percentile);
+   var value = Math.min(cfg.ceiling, Math.max(cfg.floor, raw));
+   return { value: value, mode: "auto",
+            reason: value !== raw ? "limited to " + value.toFixed(1) : "",
+            rawValue: raw, cut: cut,
+            population: usable.length, outliers: outliers.length };
 }
 
 // candidate_ops.js is a sibling module. Under PJSR the #include concatenation
@@ -793,6 +898,8 @@ if (typeof module !== "undefined") {
       computeBoundingBox: computeBoundingBox,
       detectCandidates: detectCandidates,
       mergeCollinearFragments: mergeCollinearFragments,
+      AUTO_ELONGATION: AUTO_ELONGATION,
+      autoElongation: autoElongation,
       DEFAULT_OPTIONS: DEFAULT_OPTIONS
    };
 }

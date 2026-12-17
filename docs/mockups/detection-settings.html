@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>MeteorComposer 検出設定 画面イメージ（実装前の合意用）</title>
+<style>
+ body{font:13px -apple-system,Helvetica,sans-serif;background:#e9e9e9;color:#222;margin:0;padding:20px}
+ h1{font-size:16px;margin:0 0 4px} .lead{color:#555;margin:0 0 14px;max-width:860px;line-height:1.55}
+ .tabs{display:flex;gap:6px;margin-bottom:12px} .tabs button{padding:6px 12px;border:1px solid #aaa;background:#f7f7f7;border-radius:6px;cursor:pointer;font-size:12px}
+ .tabs button.on{background:#2f6fdb;color:#fff;border-color:#2f6fdb}
+ .wrap{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+ .dlg{width:880px;max-width:100%;overflow-x:auto;background:#ececec;border:1px solid #9a9a9a;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:12px}
+ .titlebar{font-weight:600;text-align:center;margin:-2px 0 10px;color:#444}
+ fieldset{border:1px solid #b5b5b5;border-radius:6px;margin:0;padding:10px 12px 12px;background:#f2f2f2}
+ legend{padding:0 6px;color:#333;font-weight:600}
+ .row{display:flex;align-items:center;gap:8px;margin:6px 0;white-space:nowrap}.edit{overflow:hidden;text-overflow:ellipsis}
+ .lab{width:58px;text-align:right;color:#333} .dim{color:#999}
+ .edit{flex:1;background:#fff;border:1px solid #b9b9b9;border-radius:4px;padding:3px 6px;color:#666}
+ .btn{border:1px solid #aaa;background:linear-gradient(#fff,#e4e4e4);border-radius:5px;padding:3px 10px}
+ .spin{display:inline-block;min-width:58px;background:#fff;border:1px solid #b9b9b9;border-radius:4px;padding:2px 6px;text-align:right}
+ .spin.off{background:#f0f0f0;color:#aaa;border-color:#d0d0d0}
+ .sep{border-top:1px solid #d0d0d0;margin:10px 0 4px}
+ .hl{outline:2px solid #e8590c;outline-offset:3px;border-radius:6px;padding:6px 4px;margin:2px -4px}
+ .badge{display:inline-block;background:#e8590c;color:#fff;border-radius:9px;font-size:11px;padding:1px 8px;margin-left:6px}
+ .note{background:#fff8e1;border:1px solid #f0d27a;border-radius:6px;padding:7px 10px;margin:8px 0 0;color:#5a4500;line-height:1.5}
+ .note.red{background:#fdecea;border-color:#f1a9a0;color:#7a1f14}
+ .side{width:330px;line-height:1.6}.side h2{font-size:13px;margin:0 0 4px}.side ul{margin:0 0 12px;padding-left:18px}
+ .tip{position:relative;display:inline-block;border-bottom:1px dotted #888;cursor:help}
+ .tip span{display:none;position:absolute;left:0;top:20px;z-index:5;width:330px;background:#fffbe6;border:1px solid #bbb;padding:6px 8px;color:#222;font-size:12px;line-height:1.45;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+ .tip:hover span{display:block}
+ .modal{position:relative;border:1px solid #999;background:#f6f6f6;border-radius:8px;padding:12px 14px;margin-top:10px;box-shadow:0 4px 14px rgba(0,0,0,.25);width:460px}
+ .hidden{display:none}
+</style></head><body>
+<h1>MeteorComposer 検出設定 — 画面イメージ（案）</h1>
+<p class="lead">既存の <b>Source / Destination</b> グループの、<b>Mask</b> の下、<b>Run detection</b> の行の上に、<b>Detect</b> 行を足す案です（実際の画面の並びに合わせました）。既定値は現状のまま（手動、Elong ≥ 6.0、Threshold 5.0 σ）。上のボタンで状態を切り替えて見られます。オレンジの枠が、今回の追加部分です。</p>
+<div class="tabs" id="tabs">
+ <button data-s="manual" class="on">1. 手動（既定）</button>
+ <button data-s="auto0">2. 自動・検出の前</button>
+ <button data-s="auto1">3. 自動・検出の後</button>
+ <button data-s="changed">4. 値を変えたとき</button>
+</div>
+<div class="wrap">
+<div class="dlg">
+ <div class="titlebar">MeteorComposer 1.3.0</div>
+ <fieldset><legend>Source / Destination</legend>
+  <div class="row"><span class="lab">System:</span>○ Sky-referenced &nbsp; ◉ Ground-referenced</div>
+  <div class="row"><span class="lab">Frames:</span><span class="edit">/Volumes/…/debayered/Light_BIN-1_6064x4040_EXPOSURE-13.00s_FILTER-NoFilter_CFA</span><span class="btn">Browse...</span></div>
+  <div class="row"><span class="lab">Output:</span><span class="edit">/Volumes/…/pi_works/mave</span><span class="btn">Browse...</span></div>
+  <div class="row"><span class="lab">Mask:</span>◉ Edges &nbsp;&nbsp;Top: <span class="spin">0 %</span><span class="spin">0 deg</span> ☐ CCW &nbsp;&nbsp; Left: <span class="spin">0 %</span><span class="spin">0 deg</span> ☐ CCW</div>
+  <div class="row"><span class="lab"></span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Bottom: <span class="spin">20 %</span><span class="spin">0 deg</span> ☐ CCW &nbsp;&nbsp; Right: <span class="spin">0 %</span><span class="spin">0 deg</span> ☐ CCW <span style="margin-left:auto">Excluded: 20.0% of the frame</span></div>
+  <div class="row"><span class="lab"></span>○ Image <span class="edit">&nbsp;</span><span class="btn dim">Browse...</span></div>
+  <div class="hl">
+   <div class="row"><span class="lab">Detect:</span>
+     <label>◉ <span id="rMan">Manual</span></label> &nbsp; <label>○ <span id="rAuto">Automatic</span></label>
+     &nbsp;&nbsp;<span class="tip">Elong ≥<span>How many times longer than wide a trail must be to count as a candidate (the "Elong" column). Lower it to catch fainter or broken trails; you will get more false candidates to reject by hand. Default 6.0.</span></span>
+     <span class="spin" id="spShape">6.0</span>
+     &nbsp;<span class="tip">Threshold:<span>How far above the background noise a trail must rise, in noise units (sigma). Lower it to catch fainter meteors; the number of candidates grows quickly. Default 5.0.</span></span>
+     <span class="spin" id="spBright">5.0</span> sigma <span class="btn">Defaults</span>
+     <span class="badge">新規</span></div>
+   <div class="row" id="autoRow"><span class="lab"></span><span id="autoText" class="dim"></span></div>
+  </div>
+  <div class="row"><span class="btn">Run detection</span><span class="btn">Load results...</span><span id="progress" class="dim">No detection results loaded.</span><span class="btn dim" style="margin-left:auto">Cancel</span></div>
+  <div id="noteArea"></div>
+ </fieldset>
+</div>
+<div class="side">
+ <h2>この案で決めたこと（確認してほしい点）</h2>
+ <ul>
+  <li><b>ラベルは今の画面の言葉に合わせた。</b>候補リストの列名が「Elong」なので、設定も「Elong ≥」にして対応が分かるようにした。もう一方は「Threshold: 5.0 σ」。ツールチップで意味を説明する。</li>
+  <li><b>入力は 2 つだけ。</b>最小画素数・最小の長さは内部に残す。</li>
+  <li><b>手動が既定。</b>自動に切り替えると、2 つの欄は灰色になり、検出後に「算出された値」を表示する。</li>
+  <li>自動の算出値は <b>4.0〜6.0 に収める</b>（既定より厳しくはならない。感度を上げる方向にだけ動く）。収めたときは、その旨を併記する。</li>
+  <li>値を変えて検出し直すと<b>候補の番号が変わり、保存済みの判定と対応しなくなる</b>ので、判定がある状態で Run detection を押したら確認を出す（状態 4）。</li>
+  <li>使った値（手動／自動、算出値）は<b>結果の JSON に記録</b>する。</li>
+ </ul>
+ <h2>迷っている点</h2>
+ <ul>
+  <li>置き場所：Mask と Run detection の間（今の案）でよいか。</li>
+  <li>「Defaults」ボタンを置くか（手動で試行錯誤したあと戻したい人向け）。</li>
+  <li>自動のとき、手動の欄を灰色で残すか、隠すか。</li>
+ </ul>
+</div>
+</div>
+<script>
+ var st={
+  manual:{auto:false,man:true,shape:'6.0',bright:'5.0',txt:'',prog:'No detection results loaded.',note:''},
+  auto0:{auto:true,shape:'6.0',bright:'5.0',txt:'Computed from the whole night when you press Run detection.',prog:'No detection results loaded.',note:''},
+  auto1:{auto:true,shape:'6.1',bright:'5.0',txt:'Elong >= 6.0, read from this night (447 trails stand out of 181408 shapes; allowed 4.0 - 6.0), limited to 6.0.',prog:'Detected 654 frames, 357 candidates.',note:''},
+  changed:{auto:false,shape:'5.0',bright:'5.0',txt:'',prog:'Detected 654 frames, 357 candidates. 31 verdicts saved.',
+   note:'<div class="modal"><b>Run detection again?</b><p style="margin:6px 0">The settings changed since the last run. Candidates will be numbered again, so the 31 verdicts you have saved will no longer match. Your session file is kept, but the verdicts will not be applied to the new candidates.</p><div style="text-align:right"><span class="btn">Cancel</span> <span class="btn" style="background:#2f6fdb;color:#fff">Run detection</span></div></div>'}
+ };
+ function show(k){var s=st[k];
+  document.getElementById('rMan').parentNode.firstChild.nodeValue=s.auto?'○ ':'◉ ';
+  document.getElementById('rAuto').parentNode.firstChild.nodeValue=s.auto?'◉ ':'○ ';
+  var a=['spShape','spBright'];a.forEach(function(id){document.getElementById(id).className='spin'+(s.auto?' off':'')});
+  document.getElementById('spShape').textContent=s.shape;document.getElementById('spBright').textContent=s.bright;
+  document.getElementById('autoText').textContent=s.txt;document.getElementById('autoRow').style.display=s.txt?'flex':'none';
+  document.getElementById('progress').textContent=s.prog;document.getElementById('noteArea').innerHTML=s.note;
+  [].forEach.call(document.querySelectorAll('#tabs button'),function(b){b.className=b.dataset.s===k?'on':''});}
+ document.getElementById('tabs').addEventListener('click',function(e){if(e.target.dataset.s)show(e.target.dataset.s)});
+ show('manual');
+</script></body></html>
