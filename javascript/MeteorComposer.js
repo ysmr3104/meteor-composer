@@ -93,6 +93,14 @@
 // has to be measured when that width is set.
 #define MASK_UNREADABLE "Mask image unreadable"
 
+// The range each detection number may take in the dialog, and the value it
+// returns to. Wide enough to explore, narrow enough that a typo cannot switch
+// the search off.
+var DETECT_LIMITS = {
+   elong:     { min: 2.0, max: 20.0, fallback: DEFAULT_OPTIONS.minElongation },
+   threshold: { min: 2.0, max: 10.0, fallback: DEFAULT_OPTIONS.k }
+};
+
 //============================================================================
 // PJSR layer: frames on disk
 //============================================================================
@@ -1678,6 +1686,14 @@ var MeteorComposerDialog = class extends Dialog {
       // at that point the model holds defaults rather than anything the
       // operator chose.
       this._restoringSettings = true;
+      // The detection settings (docs/adr/0002-detection-settings.md). Manual is
+      // the default and the defaults are the ones the script always used, so an
+      // untouched dialog detects exactly as before.
+      this.detectMode = "manual";
+      this.elongLimit = DEFAULT_OPTIONS.minElongation;
+      this.thresholdSigma = DEFAULT_OPTIONS.k;
+      // What the automatic limit came to on the last run, for the readout.
+      this.autoResult = null;
       this.maskMode = "edges";
       this.maskEdges = makeEdgeSpec();
       this.maskFilePath = "";
@@ -2033,6 +2049,10 @@ var MeteorComposerDialog = class extends Dialog {
       for (var m = 0; m < maskRows.length; ++m) {
          this.sourceGroup.sizer.add(maskRows[m]);
       }
+      var detectRows = this.buildDetectRows(pathLabelWidth);
+      for (var d = 0; d < detectRows.length; ++d) {
+         this.sourceGroup.sizer.add(detectRows[d]);
+      }
       this.sourceGroup.sizer.add(row2);
    }
 
@@ -2272,6 +2292,274 @@ var MeteorComposerDialog = class extends Dialog {
       rowFile.add(this.maskRotateCombo);
 
       return [rowTop, rowBottom, rowFile];
+   }
+
+   // The two detection limits an operator may want to move, and the option of
+   // having the shape limit follow the night.
+   //
+   // Labelled as the list labels them: the column is "Elong", so the setting is
+   // "Elong >=". The other is the threshold in noise units, "Threshold".
+   //
+   // Two numbers and not four. The minimum size and length stay internal: they
+   // move together with the shape limit, and four boxes would invite settings
+   // nobody has measured.
+   buildDetectRows(pathLabelWidth) {
+      var self = this;
+      var group = this.sourceGroup;
+
+      this.detectLabel = new Label(group);
+      this.detectLabel.text = "Detect:";
+      this.detectLabel.textAlignment = TextAlignment.Right | TextAlignment.VertCenter;
+      this.detectLabel.setFixedWidth(pathLabelWidth);
+
+      // The radios get a parent of their own, for the same reason the
+      // coordinate-system ones do: they are exclusive within their parent, and
+      // the mask-source radios are children of this group box.
+      this.detectModeControl = new Control(group);
+
+      this.detectManualRadio = new RadioButton(this.detectModeControl);
+      this.detectManualRadio.text = "Manual";
+      this.detectManualRadio.toolTip =
+         "<p>Use the two numbers beside it exactly as set. The defaults are the "
+       + "ones this script has always used.</p>";
+      // No `checked` argument: setDetectMode sets the pair.
+      this.detectManualRadio.onCheck = function () {
+         self.setDetectMode("manual");
+      };
+
+      this.detectAutoRadio = new RadioButton(this.detectModeControl);
+      this.detectAutoRadio.text = "Automatic";
+      this.detectAutoRadio.toolTip =
+         "<p>Read the Elong limit from the night itself. Nearly everything the "
+       + "detector finds is noise, and its shapes fall in a tight bunch; a "
+       + "trail stands well outside it. The limit is set where the trails "
+       + "begin to stand out.</p>"
+       + "<p>It is never stricter than the default (6.0) and never below 4.0, "
+       + "so it can only make the search more sensitive. Detection takes "
+       + "longer, because the frames are read twice. What it chose is shown "
+       + "below and recorded in the results file.</p>"
+       + "<p>Experimental: tried on one night so far. If it picks a value that "
+       + "looks wrong for yours, please say so.</p>";
+      this.detectAutoRadio.onCheck = function () {
+         self.setDetectMode("auto");
+      };
+
+      this.detectModeControl.sizer = new HorizontalSizer;
+      this.detectModeControl.sizer.spacing = 12;
+      this.detectModeControl.sizer.add(this.detectManualRadio);
+      this.detectModeControl.sizer.add(this.detectAutoRadio);
+      this.detectModeControl.adjustToContents();
+
+      var makeNumber = function (labelText, tip, width) {
+         var label = new Label(group);
+         label.text = labelText;
+         label.textAlignment = TextAlignment.Right | TextAlignment.VertCenter;
+         label.toolTip = tip;
+         var edit = new Edit(group);
+         edit.toolTip = tip;
+         edit.setFixedWidth(width);
+         return { label: label, edit: edit };
+      };
+      var numberWidth = this.font.width("00.0") + 22;
+
+      this.elongCell = makeNumber("Elong >=",
+         "<p>How many times longer than wide a trail must be to count as a "
+       + "candidate - the Elong column. Lower it to catch fainter or broken "
+       + "trails; you will get more false candidates to reject by hand. "
+       + "Default " + DETECT_LIMITS.elong.fallback.toFixed(1) + ".</p>"
+       + "<p>Meteors of 6.2 to 6.9 were found on the test night, so a limit "
+       + "above 6 starts to lose real ones.</p>", numberWidth);
+      this.elongCell.edit.onEditCompleted = function () {
+         self.numberEdited("elong");
+      };
+
+      this.thresholdCell = makeNumber("Threshold:",
+         "<p>How far above the background noise a trail must rise, in noise "
+       + "units (sigma). Lower it to catch fainter meteors; the number of "
+       + "candidates grows quickly. Default "
+       + DETECT_LIMITS.threshold.fallback.toFixed(1) + ".</p>", numberWidth);
+      this.thresholdCell.edit.onEditCompleted = function () {
+         self.numberEdited("threshold");
+      };
+      this.sigmaLabel = new Label(group);
+      this.sigmaLabel.text = "sigma";
+
+      this.detectDefaultsButton = new PushButton(group);
+      this.detectDefaultsButton.text = "Defaults";
+      this.detectDefaultsButton.toolTip =
+         "<p>Back to manual, with Elong 6.0 and Threshold 5.0.</p>";
+      this.detectDefaultsButton.onClick = function () {
+         self.resetDetectDefaults();
+      };
+
+      this.detectAutoLabel = new Label(group);
+      this.detectAutoLabel.text = "";
+      this.detectAutoLabel.textAlignment = TextAlignment.Left | TextAlignment.VertCenter;
+
+      var rowDetect = new HorizontalSizer;
+      rowDetect.spacing = 6;
+      rowDetect.add(this.detectLabel);
+      rowDetect.add(this.detectModeControl);
+      rowDetect.addSpacing(14);
+      rowDetect.add(this.elongCell.label);
+      rowDetect.add(this.elongCell.edit);
+      rowDetect.addSpacing(10);
+      rowDetect.add(this.thresholdCell.label);
+      rowDetect.add(this.thresholdCell.edit);
+      rowDetect.add(this.sigmaLabel);
+      rowDetect.addSpacing(10);
+      rowDetect.add(this.detectDefaultsButton);
+      rowDetect.addStretch();
+
+      var rowAuto = new HorizontalSizer;
+      rowAuto.spacing = 6;
+      rowAuto.add(this.detectAutoLabel, 100);
+
+      this.showDetectState();
+      return [rowDetect, rowAuto];
+   }
+
+   // The pair is written from here and only here (see the coordinate-system
+   // radios for why).
+   setDetectMode(mode) {
+      // Assigning `checked` fires onCheck, which lands back here - and, without
+      // this guard, goes round until the stack runs out. showDetectState writes
+      // the pair, so a call that arrives while it is writing has nothing to add.
+      if (this._settingDetectMode) {
+         return;
+      }
+      this.detectMode = (mode === "auto") ? "auto" : "manual";
+      this.showDetectState();
+      this.saveDetectSetting();
+   }
+
+   // Parse what was typed, clamp it, and write back what was understood: an
+   // entry that is not a number goes back to the value it replaced.
+   numberEdited(which) {
+      var limits = DETECT_LIMITS[which];
+      var cell = (which === "elong") ? this.elongCell : this.thresholdCell;
+      var typed = parseFloat(("" + cell.edit.text).replace(",", "."));
+      var current = (which === "elong") ? this.elongLimit : this.thresholdSigma;
+      var value = isFinite(typed) ? Math.min(limits.max, Math.max(limits.min, typed))
+                                  : current;
+      value = Math.round(value * 10) / 10;
+      if (which === "elong") {
+         this.elongLimit = value;
+      } else {
+         this.thresholdSigma = value;
+      }
+      this.showDetectState();
+      this.saveDetectSetting();
+   }
+
+   resetDetectDefaults() {
+      this.detectMode = "manual";
+      this.elongLimit = DETECT_LIMITS.elong.fallback;
+      this.thresholdSigma = DETECT_LIMITS.threshold.fallback;
+      this.showDetectState();
+      this.saveDetectSetting();
+   }
+
+   // Everything the Detect row shows, from the model.
+   showDetectState() {
+      var auto = (this.detectMode === "auto");
+      this._settingDetectMode = true;
+      try {
+         this.detectManualRadio.checked = !auto;
+         this.detectAutoRadio.checked = auto;
+      } finally {
+         this._settingDetectMode = false;
+      }
+      this.elongCell.edit.text = this.elongLimit.toFixed(1);
+      this.thresholdCell.edit.text = this.thresholdSigma.toFixed(1);
+      // Ground-truth mode detects with its own deliberately loose settings, and
+      // these would do nothing there.
+      var usable = (this.mode !== MODE.GROUND_TRUTH);
+      this.detectManualRadio.enabled = usable;
+      this.detectAutoRadio.enabled = usable;
+      this.elongCell.label.enabled = usable && !auto;
+      this.elongCell.edit.enabled = usable && !auto;
+      this.thresholdCell.label.enabled = usable;
+      this.thresholdCell.edit.enabled = usable;
+      this.sigmaLabel.enabled = usable;
+      this.detectDefaultsButton.enabled = usable;
+      var text = this.autoReadoutText();
+      this.detectAutoLabel.text = text;
+      this.detectAutoLabel.visible = (text.length > 0);
+   }
+
+   autoReadoutText() {
+      if (this.mode === MODE.GROUND_TRUTH) {
+         return "Ground-truth mode detects with its own loose settings.";
+      }
+      if (this.detectMode !== "auto") {
+         return "";
+      }
+      var r = this.autoResult;
+      if (r === null) {
+         return "Elong limit is read from the whole night when you press Run detection.";
+      }
+      if (r.mode === "fallback") {
+         return "Elong >= " + r.value.toFixed(1) + " (the default): " + r.reason + ".";
+      }
+      return "Elong >= " + r.value.toFixed(1) + ", read from this night ("
+           + r.outliers + " trails stand out of " + r.population + " shapes; allowed "
+           + AUTO_ELONGATION.floor.toFixed(1) + " - "
+           + AUTO_ELONGATION.ceiling.toFixed(1) + ")"
+           + (r.reason.length > 0 ? ", " + r.reason : "") + ".";
+   }
+
+   // Written whenever it changes, like the mask: a setting that lives only until
+   // a particular exit path runs is a setting that gets lost.
+   saveDetectSetting() {
+      if (this._restoringSettings) {
+         return;
+      }
+      Settings.write(SETTINGS_KEY + "/detection", DataType.String,
+                     JSON.stringify({ mode: this.detectMode,
+                                      elong: this.elongLimit,
+                                      threshold: this.thresholdSigma }));
+   }
+
+   restoreDetectSetting() {
+      var json = Settings.read(SETTINGS_KEY + "/detection", DataType.String);
+      if (json === null || json.length === 0) {
+         return;
+      }
+      try {
+         var saved = JSON.parse(json);
+         this.detectMode = (saved.mode === "auto") ? "auto" : "manual";
+         if (isFinite(saved.elong)) {
+            this.elongLimit = Math.min(DETECT_LIMITS.elong.max,
+               Math.max(DETECT_LIMITS.elong.min, saved.elong));
+         }
+         if (isFinite(saved.threshold)) {
+            this.thresholdSigma = Math.min(DETECT_LIMITS.threshold.max,
+               Math.max(DETECT_LIMITS.threshold.min, saved.threshold));
+         }
+      } catch (e) {
+         console.warningln("MeteorComposer: stored detection settings could not be read: " + e);
+      }
+   }
+
+   // True when running the detection now would give candidates numbered
+   // differently from the ones the verdicts were made against.
+   //
+   // Verdicts name a candidate by frame and position within the frame, so a
+   // different limit leaves them pointing at other candidates - or at nothing.
+   detectionWouldRenumber() {
+      if (this.session === null || this.detectionResults === null) {
+         return false;
+      }
+      if (summarize(this.session).reviewed === 0) {
+         return false;
+      }
+      var was = this.detectionResults.options || {};
+      var now = this.detectionOptions();
+      if (this.detectMode === "auto" || this.detectionResults.autoElongation) {
+         return true;
+      }
+      return was.minElongation !== now.minElongation || was.k !== now.k;
    }
 
    buildListSection() {
@@ -3384,34 +3672,37 @@ var MeteorComposerDialog = class extends Dialog {
       // the evaluation set from what the operational settings happened to
       // find would make recall measure nothing (docs/tests.md 5-2).
       var options = this.detectionOptions();
+      var auto = (this.detectMode === "auto") && (this.mode !== MODE.GROUND_TRUTH);
+
+      // Verdicts name a candidate by frame and position within it. A different
+      // limit renumbers them, and the verdicts would then point at other
+      // candidates, so this is said before it happens and not after.
+      if (this.detectionWouldRenumber()) {
+         var answer = (new MessageBox(
+            "The detection settings differ from the run these verdicts were made "
+          + "against. Candidates will be numbered again, so the verdicts you "
+          + "have saved will no longer match them. The session file is kept, but "
+          + "its verdicts will not be applied to the new candidates.\n\n"
+          + "Run the detection again?",
+            TITLE, StdIcon.Warning, StdButton.Yes, StdButton.Cancel)).execute();
+         if (answer !== StdButton.Yes) {
+            return;
+         }
+      }
 
       this.cancelRequested = false;
       this.cancelDetectionButton.enabled = true;
       this.detectButton.enabled = false;
+      var self = this;
 
-      // `group` holds the directory's name, matching what
-      // tests/pjsr/run_detection.js writes, so either producer's file can be
-      // read by either consumer. The full path goes in its own field: a
-      // results file is often carried to another machine where the volume is
-      // mounted somewhere else, so the path is a hint, not the identity.
-      var results = { group: baseName(this.registeredDir),
-                      registeredDir: this.registeredDir,
-                      // Carried so that screening a results file loaded later
-                      // cannot end up compositing in the other system.
-                      coordinateSystem: this.coordinateSystem,
-                      screenFactor: SCREEN_FACTOR,
-                      options: options, mask: this.maskSpec(), frames: [] };
-      var withCandidates = 0;
-
-      for (var i = 0; i < frames.length; ++i) {
-         if (this.cancelRequested) {
-            break;
-         }
-         var name = frames[i];
+      // One frame: read it, detect, and (when asked) measure each trail's
+      // colour. `pass` only changes what the progress line says.
+      var detectFrame = function (name, i, frameOptions, withColours) {
          var record = { file: name, candidates: [] };
+         var elongations = null;
+         var raw = null;
          try {
-            var self = this;
-            var found = withFrame(this.registeredDir + "/" + name, SCREEN_FACTOR,
+            var found = withFrame(self.registeredDir + "/" + name, SCREEN_FACTOR,
                function (field, image) {
                   // Built from this frame's own field size. The mask has to be
                   // exactly the field's length, and a percentage describes the
@@ -3420,8 +3711,10 @@ var MeteorComposerDialog = class extends Dialog {
                   if (i === 0) {
                      self.reportMaskCost(field, mask);
                   }
-                  var result = detectCandidates(field, options, mask);
-                  attachColours(image, result.candidates, SCREEN_FACTOR);
+                  var result = detectCandidates(field, frameOptions, mask);
+                  if (withColours) {
+                     attachColours(image, result.candidates, SCREEN_FACTOR);
+                  }
                   return { field: field, result: result };
                });
             if (found !== null) {
@@ -3438,24 +3731,145 @@ var MeteorComposerDialog = class extends Dialog {
                // that a candidate count can be read against the raw component
                // count without re-running the detection.
                record.fragmentsMerged = r.fragmentsMerged;
+               elongations = r.elongations;
+               raw = r.raw;
             } else {
                record.error = "could not open";
             }
          } catch (e) {
             record.error = "" + e;
          }
-         if (record.candidates.length > 0) {
-            ++withCandidates;
-         }
-         results.frames.push(record);
+         return { record: record, elongations: elongations, raw: raw };
+      };
 
-         this.progressLabel.text = "Detecting " + (i + 1) + " / " + frames.length
-                                 + "   frames with candidates: " + withCandidates;
-         CoreApplication.processEvents();
+      // `group` holds the directory's name, matching what
+      // tests/pjsr/run_detection.js writes, so either producer's file can be
+      // read by either consumer. The full path goes in its own field: a
+      // results file is often carried to another machine where the volume is
+      // mounted somewhere else, so the path is a hint, not the identity.
+      var results = { group: baseName(this.registeredDir),
+                      registeredDir: this.registeredDir,
+                      // Carried so that screening a results file loaded later
+                      // cannot end up compositing in the other system.
+                      coordinateSystem: this.coordinateSystem,
+                      screenFactor: SCREEN_FACTOR,
+                      options: options, mask: this.maskSpec(), frames: [] };
+      var withCandidates = 0;
+      var everyElongation = [];
+      var wanted = frames.length;
+
+      if (auto) {
+         // Pass 1: every frame, at the lowest limit the automatic setting may
+         // reach, collecting the shape of everything found and keeping the
+         // candidates themselves, un-merged. Nothing is measured for colour
+         // yet: that needs pixels, and which frames need it is not known until
+         // the limit is.
+         var floorOptions = {};
+         for (var key in options) {
+            floorOptions[key] = options[key];
+         }
+         floorOptions.minElongation = AUTO_ELONGATION.floor;
+         floorOptions.collectElongations = true;
+         floorOptions.returnRaw = true;
+         var rawByFrame = [];
+         for (var a = 0; a < frames.length; ++a) {
+            if (this.cancelRequested) {
+               break;
+            }
+            var first = detectFrame(frames[a], a, floorOptions, false);
+            results.frames.push(first.record);
+            rawByFrame.push(first.raw);
+            if (first.elongations !== null) {
+               for (var e = 0; e < first.elongations.length; ++e) {
+                  everyElongation.push(first.elongations[e]);
+               }
+            }
+            this.progressLabel.text = "Reading the night " + (a + 1) + " / "
+                                    + frames.length + "   (pass 1 of 2)";
+            CoreApplication.processEvents();
+         }
+         if (!this.cancelRequested) {
+            this.autoResult = autoElongation(everyElongation);
+            options.minElongation = this.autoResult.value;
+            results.options = options;
+            results.autoElongation = this.autoResult;
+            console.writeln("<end><cbr>MeteorComposer: automatic Elong limit "
+                            + this.autoResult.value.toFixed(2) + " (" + this.autoResult.mode
+                            + (this.autoResult.reason ? ", " + this.autoResult.reason : "")
+                            + "; " + this.autoResult.population + " shapes, "
+                            + this.autoResult.outliers + " outliers"
+                            + (this.autoResult.rawValue !== null
+                               ? ", read " + this.autoResult.rawValue.toFixed(2) : "") + ")");
+            this.showDetectState();
+            // The chosen limit is never below the lowest one pass 1 used (the
+            // setting is clamped to it), so every candidate at the chosen limit
+            // is among the ones pass 1 kept. Selecting and merging them again
+            // gives exactly what detecting at that limit would, without reading
+            // any frame.
+            var toMeasure = [];
+            for (var c = 0; c < results.frames.length; ++c) {
+               var raw = rawByFrame[c];
+               if (raw === null || raw === undefined) {
+                  results.frames[c].candidates = [];
+                  continue;
+               }
+               var at = candidatesAtElongation(raw, this.autoResult.value);
+               results.frames[c].candidates = at.candidates;
+               results.frames[c].fragmentsMerged = at.fragmentsMerged;
+               if (at.candidates.length > 0) {
+                  toMeasure.push(c);
+               }
+            }
+            rawByFrame = null;
+            // Pass 2: only the frames that ended up with a candidate are read
+            // again, and only to measure each trail's colour.
+            for (var m = 0; m < toMeasure.length; ++m) {
+               if (this.cancelRequested) {
+                  break;
+               }
+               var rec = results.frames[toMeasure[m]];
+               try {
+                  withFrame(this.registeredDir + "/" + rec.file, SCREEN_FACTOR,
+                     function (field, image) {
+                        attachColours(image, rec.candidates, SCREEN_FACTOR);
+                        return null;
+                     });
+               } catch (err) {
+                  rec.error = "" + err;
+               }
+               this.progressLabel.text = "Measuring candidates " + (m + 1) + " / "
+                                       + toMeasure.length + "   (pass 2 of 2)";
+               CoreApplication.processEvents();
+            }
+            withCandidates = toMeasure.length;
+         }
+      } else {
+         for (var i = 0; i < frames.length; ++i) {
+            if (this.cancelRequested) {
+               break;
+            }
+            var one = detectFrame(frames[i], i, options, true);
+            if (one.record.candidates.length > 0) {
+               ++withCandidates;
+            }
+            results.frames.push(one.record);
+
+            this.progressLabel.text = "Detecting " + (i + 1) + " / " + frames.length
+                                    + "   frames with candidates: " + withCandidates;
+            CoreApplication.processEvents();
+         }
       }
 
       this.cancelDetectionButton.enabled = false;
       this.detectButton.enabled = true;
+
+      // A cancelled automatic run is not kept. Its frames were detected at the
+      // lowest limit the setting may reach or at the chosen one, depending on
+      // how far it got, and a list that mixes the two means neither.
+      if (auto && this.cancelRequested) {
+         this.progressLabel.text = "Cancelled. An automatic run is kept only when it finishes.";
+         return;
+      }
 
       if (this.cancelRequested && results.frames.length < frames.length) {
          this.progressLabel.text = "Cancelled after " + results.frames.length
@@ -3561,6 +3975,11 @@ var MeteorComposerDialog = class extends Dialog {
          minElongation: DEFAULT_OPTIONS.minElongation,
          minLength: DEFAULT_OPTIONS.minLength
       };
+      if (this.mode !== MODE.GROUND_TRUTH) {
+         // Equal to the defaults unless the operator moved them.
+         options.k = this.thresholdSigma;
+         options.minElongation = this.elongLimit;
+      }
       if (this.mode === MODE.GROUND_TRUTH) {
          options.k = 3.5;
          options.minPixels = 6;
@@ -3612,6 +4031,10 @@ var MeteorComposerDialog = class extends Dialog {
 
    adoptResults(results) {
       this.detectionResults = results;
+      // What an automatic run chose travels with its results, so a file loaded
+      // later can say how its candidates were found.
+      this.autoResult = results.autoElongation || null;
+      this.showDetectState();
       this.session = createSession(results, this.mode, {});
 
       // Cross-frame matching needs every frame in capture order, including
@@ -4957,6 +5380,9 @@ var MeteorComposerDialog = class extends Dialog {
          }
       }
 
+      this.restoreDetectSetting();
+      this.showDetectState();
+
       // Sets the enabled state of both halves and fills the readout, whether or
       // not anything was restored.
       this.maskSourceChanged();
@@ -4984,6 +5410,7 @@ var MeteorComposerDialog = class extends Dialog {
    saveSettings() {
       this.saveViewSettings();
       this.saveMaskSetting();
+      this.saveDetectSetting();
       Settings.write(SETTINGS_KEY + "/registeredDir", DataType.String,
                      this.registeredDir);
       Settings.write(SETTINGS_KEY + "/coordinateSystem", DataType.String,

@@ -788,6 +788,120 @@ suite("no candidate is found along the mask boundary", function () {
 });
 
 
+//----------------------------------------------------------------------------
+// Automatic elongation limit
+//----------------------------------------------------------------------------
+
+// A population the way the detector produces one: a tight log-normal bunch of
+// noise, plus a handful of real trails far out. Expected values below follow
+// from the parameters alone: median = exp(mu), robust sigma = sigma, so the
+// outlier cut is exp(mu + 3.5 sigma).
+function makePopulation(n, medianValue, sigma, outlierLow, outlierHigh, outlierCount) {
+   var gauss = syn.makeGaussianRng(4242);
+   var out = [];
+   for (var i = 0; i < n; ++i) {
+      out.push(Math.exp(Math.log(medianValue) + sigma * gauss()));
+   }
+   for (var j = 0; j < outlierCount; ++j) {
+      out.push(outlierLow + (outlierHigh - outlierLow) * j / (outlierCount - 1));
+   }
+   return out;
+}
+
+suite("autoElongation: reads a limit from the outliers, not from the noise", function () {
+   // sigma 0.25 -> cut = 2.3 * exp(3.5 * 0.25) = 5.52. Trails from 5.6 to 7.0:
+   // their 10th percentile is about 5.74, inside the [4, 6] range.
+   var r = core.autoElongation(makePopulation(5000, 2.3, 0.25, 5.6, 7.0, 100));
+   ok(r.mode === "auto", "learned from the data (mode " + r.mode + ")");
+   close(r.cut, 5.52, 0.25, "outlier cut");
+   close(r.value, 5.74, 0.15, "limit is a low percentile of the outliers");
+   ok(r.value === r.rawValue, "not clamped when inside the range");
+});
+
+suite("autoElongation: never above the default", function () {
+   // cut = 2.3 * exp(3.5 * 0.3) = 6.57; trails 8..12, so the raw limit is ~8.4.
+   var r = core.autoElongation(makePopulation(5000, 2.3, 0.3, 8, 12, 100));
+   ok(r.rawValue > 8, "the raw value is high (" + r.rawValue + ")");
+   ok(r.value === core.DEFAULT_OPTIONS.minElongation,
+      "clamped to the default 6.0 (got " + r.value + ")");
+});
+
+suite("autoElongation: never below the floor", function () {
+   // cut = 2.3 * exp(3.5 * 0.15) = 3.89; trails 3.9..4.2 -> raw about 3.93.
+   var r = core.autoElongation(makePopulation(5000, 2.3, 0.15, 3.9, 4.2, 100));
+   ok(r.rawValue < 4.0, "the raw value is below the floor (" + r.rawValue + ")");
+   ok(r.value === core.AUTO_ELONGATION.floor, "clamped to the floor (got " + r.value + ")");
+});
+
+suite("autoElongation: too little to learn from falls back to the default", function () {
+   var few = core.autoElongation(makePopulation(300, 2.3, 0.25, 6, 9, 40));
+   ok(few.mode === "fallback" && few.value === 6.0, "a small population gives the default");
+   ok(few.reason.length > 0, "and says why");
+   // Pure noise: a handful of tail values, fewer than the outliers required.
+   var none = core.autoElongation(makePopulation(5000, 2.3, 0.25, 0, 0, 0));
+   ok(none.mode === "fallback" && none.value === 6.0, "no real outliers gives the default");
+   var bad = core.autoElongation([NaN, 0, -1, Infinity]);
+   ok(bad.mode === "fallback", "unusable values are ignored, not trusted");
+});
+
+suite("detectCandidates: elongations are collected only when asked", function () {
+   var f = syn.makeField(300, 200, 0);
+   syn.addGaussianNoise(f, 0.002, 77);
+   syn.addLine(f, 30, 40, 260, 160, 2.0, 0.06);
+   var off = core.detectCandidates(f, { k: 5, minPixels: 20, minElongation: 6 });
+   ok(off.elongations === null, "not collected by default");
+   var on = core.detectCandidates(f, { k: 5, minPixels: 20, minElongation: 6,
+                                       collectElongations: true });
+   ok(Array.isArray(on.elongations) && on.elongations.length >= on.candidates.length,
+      "collected, and at least one per candidate");
+   ok(on.candidates.length === off.candidates.length,
+      "collecting does not change what is detected");
+   var maxEl = 0;
+   for (var i = 0; i < on.elongations.length; ++i) {
+      maxEl = Math.max(maxEl, on.elongations[i]);
+   }
+   ok(maxEl >= 6, "the trail's own elongation is in the population (" + maxEl.toFixed(1) + ")");
+});
+
+
+
+suite("candidatesAtElongation: selecting again equals detecting again", function () {
+   // The property the automatic setting stands on. A field with trails of
+   // different elongation, a broken one (two collinear halves, so the merge has
+   // work to do) and noise, so there are components on both sides of every limit.
+   var f = syn.makeField(400, 260, 0);
+   syn.addGaussianNoise(f, 0.002, 91);
+   syn.addLine(f, 20, 30, 220, 60, 2.0, 0.05);     // long, clear
+   syn.addLine(f, 40, 120, 90, 128, 2.0, 0.05);    // shorter
+   syn.addLine(f, 140, 150, 200, 160, 2.0, 0.05);  // broken: first half
+   syn.addLine(f, 212, 162, 270, 172, 2.0, 0.05);  // broken: second half
+   // Fat ones, so there are components between the limits being compared: from
+   // the fixture's measured elongations, about 5.8, 4.9 and 4.4.
+   syn.addLine(f, 300, 20, 324, 20, 4.0, 0.05);
+   syn.addLine(f, 300, 70, 328, 70, 5.0, 0.05);
+   syn.addLine(f, 300, 120, 324, 120, 5.0, 0.05);
+   var base = { k: 5, minPixels: 12, minLength: 10 };
+   var floorOpts = { k: 5, minPixels: 12, minLength: 10, minElongation: 4.0, returnRaw: true };
+   var low = core.detectCandidates(f, floorOpts);
+   ok(Array.isArray(low.raw) && low.raw.length >= 3, "raw candidates are returned when asked (" + (low.raw ? low.raw.length : 0) + ")");
+   ok(core.detectCandidates(f, base).raw === null, "and not otherwise");
+   var counts = [];
+   [4.0, 4.5, 5.0, 5.5, 6.0].forEach(function (limit) {
+      counts.push(core.candidatesAtElongation(low.raw, limit).candidates.length);
+   });
+   ok(counts[0] > counts[counts.length - 1],
+      "the limits matter in this field, so the comparison is not vacuous (" + counts.join(", ") + ")");
+   [4.0, 4.5, 5.0, 5.5, 6.0].forEach(function (limit) {
+      var direct = core.detectCandidates(f, { k: 5, minPixels: 12, minLength: 10, minElongation: limit });
+      var again = core.candidatesAtElongation(low.raw, limit);
+      ok(JSON.stringify(again.candidates) === JSON.stringify(direct.candidates),
+         "limit " + limit + ": the same candidates (" + again.candidates.length + " vs " + direct.candidates.length + ")");
+      ok(again.fragmentsMerged === direct.fragmentsMerged,
+         "limit " + limit + ": the same number of fragments merged");
+   });
+});
+
+
 
 console.log("\n============================================");
 console.log("passed: " + passed + "  failed: " + failed);

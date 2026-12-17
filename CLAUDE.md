@@ -47,7 +47,7 @@ MeteorComposer は、一眼カメラで撮影した流星群の連番画像か�
 | `javascript/classifier.js` | 固定構造・軌跡・色によるスコアリング（純粋 JS） | 実装済み |
 | `javascript/trail_mask.js` | corridor と、光から作るマスク（純粋 JS） | 実装済み |
 | `javascript/composition.js` | フィット・局所背景・加算合成（純粋 JS） | 実装済み |
-| `javascript/MeteorComposer.js` | UI とパイプライン統合（PJSR） | 実装済み・**GUI 実動作を確認済み** |
+| `javascript/MeteorComposer.js` | UI とパイプライン統合（PJSR） | 実装済み・**GUI 実動作を確認済み**（ただし `Detect` 行〔2 つの限界値と自動〕は **GUI 未確認**。検出コアと自動算出は実データで確認済み → [ADR 0002](docs/adr/0002-detection-settings.md)） |
 | `tests/ut/*.js` | Small テスト（1001 アサーション） | 全通過 |
 | `tests/pjsr/probe_*.js` | PJSR API・プレビュー・色・回転・チャンネル書き戻しの実測 | 完了 |
 | `tests/pjsr/probe_trail_profile.js` / `probe_trail_flare.js` | 流星光の広がりの実測（マスク寸法の根拠） | 完了 |
@@ -98,6 +98,9 @@ PJSR スクリプトの出力は標準出力に出ません。ログとレポー
 ## 設計上の重要な決定
 
 実装時に忘れると破綻する項目です。詳細と根拠は requirements.md の該当節を参照。
+
+- **検出の限界値（`Elong >=` と `Threshold`）は画面から変えられる。既定と手動は変えない**（[ADR 0002](docs/adr/0002-detection-settings.md)）
+  自動（`Automatic`）は伸長比の外れ値の分布から下限を読むが、**4.0〜6.0 に収め、既定より厳しくはしない。** 評価データでは既定と同じ結果になり、利点はまだ示せていない。形のテストの前に断片を結合する案は、候補が約 18 倍に増えたので却下済み。
 
 - **検出は単フレーム線検出。参照差分は使わない**（requirements.md 4.1）
   参照差分が消せるのは星と静的構造だけで、本当に難しい衛星・飛行機の除外には効かない。加えて固定撮影で地上景が入ると master light に地上物が流れて写り、差分が破綻する。
