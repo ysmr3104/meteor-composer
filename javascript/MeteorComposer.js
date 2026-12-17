@@ -19,7 +19,7 @@
 // Console.
 //============================================================================
 
-#define VERSION "1.3.0"
+#define VERSION "1.3.1"
 #define TITLE   "MeteorComposer"
 
 #include "paths.js"
@@ -96,6 +96,19 @@
 // The range each detection number may take in the dialog, and the value it
 // returns to. Wide enough to explore, narrow enough that a typo cannot switch
 // the search off.
+// Makes sure the directory a file is about to be written into exists. The
+// operator names the output directory by typing or by choosing a place that
+// has not been made yet, and File.writeTextFile / saveAs do not create it:
+// they fail with "path not found", which for the autosave meant verdicts that
+// were never kept. Called at the moment of writing, not when the field is
+// edited, so a half-typed path never leaves directories behind.
+function ensureDirectoryOf(path) {
+   var dir = directoryOf(path);
+   if (dir.length > 0 && !File.directoryExists(dir)) {
+      File.createDirectory(dir, true);
+   }
+}
+
 var DETECT_LIMITS = {
    elong:     { min: 2.0, max: 20.0, fallback: DEFAULT_OPTIONS.minElongation },
    threshold: { min: 2.0, max: 10.0, fallback: DEFAULT_OPTIONS.k }
@@ -3953,6 +3966,7 @@ var MeteorComposerDialog = class extends Dialog {
          return;
       }
       try {
+         ensureDirectoryOf(path);
          File.writeTextFile(path, JSON.stringify(results));
          this.resultsPath = path;
          console.noteln("<end><cbr>MeteorComposer: detection written to " + path);
@@ -4474,6 +4488,7 @@ var MeteorComposerDialog = class extends Dialog {
          return;
       }
       try {
+         ensureDirectoryOf(path);
          File.writeTextFile(path, JSON.stringify(toSessionJSON(this.session), null, 2));
          this.dirty = false;
          this.autosaveError = null;
@@ -5237,6 +5252,7 @@ var MeteorComposerDialog = class extends Dialog {
          outWindow.mainView.beginProcess(UndoFlag.NoSwapFile);
          outWindow.mainView.image.assign(output);
          outWindow.mainView.endProcess();
+         ensureDirectoryOf(outputPath);
          outWindow.saveAs(outputPath, false, false, false, false);
          outWindow.forceClose();
 
