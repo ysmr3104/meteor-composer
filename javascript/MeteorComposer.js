@@ -19,7 +19,7 @@
 // Console.
 //============================================================================
 
-#define VERSION "1.3.2"
+#define VERSION "1.4.0"
 #define TITLE   "MeteorComposer"
 
 #include "paths.js"
@@ -1707,6 +1707,13 @@ var MeteorComposerDialog = class extends Dialog {
       this.thresholdSigma = DEFAULT_OPTIONS.k;
       // What the automatic limit came to on the last run, for the readout.
       this.autoResult = null;
+      // The automatic setting in two steps (docs/adr/0004-measure-then-run.md):
+      // `measured` is what Measure Elong read from the night, kept in memory
+      // until something it depends on changes; `autoLimit` is the limit in the
+      // box while Automatic is on, which starts as the measurement's suggestion
+      // and may be typed over. It is not the manual limit and is not saved.
+      this.measured = null;
+      this.autoLimit = DEFAULT_OPTIONS.minElongation;
       this.maskMode = "edges";
       this.maskEdges = makeEdgeSpec();
       this.maskFilePath = "";
@@ -2001,6 +2008,19 @@ var MeteorComposerDialog = class extends Dialog {
          }
       };
 
+      this.measureButton = new PushButton(this.sourceGroup);
+      this.measureButton.text = "Measure Elong";
+      this.measureButton.toolTip =
+         "<p>Read the whole night once and suggest an Elong limit from it. "
+       + "Nothing is selected yet: the suggestion goes into the Elong box, "
+       + "where you can keep it or type another, and Run detection then "
+       + "selects with it. The reading is kept, so Run detection can be "
+       + "pressed again with another limit without reading the frames again, "
+       + "for as long as Threshold, the frames and the mask are left alone.</p>";
+      this.measureButton.onClick = function () {
+         self.runDetection(true);
+      };
+
       this.detectButton = new PushButton(this.sourceGroup);
       this.detectButton.text = "Run detection";
       this.detectButton.onClick = function () {
@@ -2045,6 +2065,7 @@ var MeteorComposerDialog = class extends Dialog {
 
       var row2 = new HorizontalSizer;
       row2.spacing = 6;
+      row2.add(this.measureButton);
       row2.add(this.detectButton);
       row2.add(this.loadButton);
       row2.addSpacing(12);
@@ -2348,9 +2369,11 @@ var MeteorComposerDialog = class extends Dialog {
        + "trail stands well outside it. The limit is set where the trails "
        + "begin to stand out.</p>"
        + "<p>It is never stricter than the default (6.0) and never below 4.0, "
-       + "so it can only make the search more sensitive. Detection takes "
-       + "longer, because the frames are read twice. What it chose is shown "
-       + "below and recorded in the results file.</p>"
+       + "so it can only make the search more sensitive. Press Measure Elong "
+       + "to read the night and see the suggestion before anything is "
+       + "selected; or press Run detection to do both at once, which reads "
+       + "the frames twice. What it chose is shown below and recorded in "
+       + "the results file.</p>"
        + "<p>Experimental: tried on one night so far. If it picks a value that "
        + "looks wrong for yours, please say so.</p>";
       this.detectAutoRadio.onCheck = function () {
@@ -2452,12 +2475,21 @@ var MeteorComposerDialog = class extends Dialog {
       var limits = DETECT_LIMITS[which];
       var cell = (which === "elong") ? this.elongCell : this.thresholdCell;
       var typed = parseFloat(("" + cell.edit.text).replace(",", "."));
-      var current = (which === "elong") ? this.elongLimit : this.thresholdSigma;
-      var value = isFinite(typed) ? Math.min(limits.max, Math.max(limits.min, typed))
+      var inAuto = (which === "elong") && (this.detectMode === "auto");
+      var current = (which === "elong") ? (inAuto ? this.autoLimit : this.elongLimit)
+                                        : this.thresholdSigma;
+      // Below the floor the measurement holds nothing to select from: it was
+      // read at 4.0, and a trail that failed 4.0 was not kept.
+      var lowest = inAuto ? AUTO_ELONGATION.floor : limits.min;
+      var value = isFinite(typed) ? Math.min(limits.max, Math.max(lowest, typed))
                                   : current;
       value = Math.round(value * 10) / 10;
       if (which === "elong") {
-         this.elongLimit = value;
+         if (inAuto) {
+            this.autoLimit = value;
+         } else {
+            this.elongLimit = value;
+         }
       } else {
          this.thresholdSigma = value;
       }
@@ -2483,19 +2515,25 @@ var MeteorComposerDialog = class extends Dialog {
       } finally {
          this._settingDetectMode = false;
       }
-      this.elongCell.edit.text = this.elongLimit.toFixed(1);
+      var measured = auto && this.measuredIsCurrent();
+      this.elongCell.edit.text = (auto ? this.autoLimit : this.elongLimit).toFixed(1);
       this.thresholdCell.edit.text = this.thresholdSigma.toFixed(1);
       // Ground-truth mode detects with its own deliberately loose settings, and
       // these would do nothing there.
       var usable = (this.mode !== MODE.GROUND_TRUTH);
       this.detectManualRadio.enabled = usable;
       this.detectAutoRadio.enabled = usable;
-      this.elongCell.label.enabled = usable && !auto;
-      this.elongCell.edit.enabled = usable && !auto;
+      // Automatic: the box is the measurement's suggestion, so it is there to
+      // be changed only once there is one.
+      this.elongCell.label.enabled = usable && (!auto || measured);
+      this.elongCell.edit.enabled = usable && (!auto || measured);
       this.thresholdCell.label.enabled = usable;
       this.thresholdCell.edit.enabled = usable;
       this.sigmaLabel.enabled = usable;
       this.detectDefaultsButton.enabled = usable;
+      if (this.measureButton) {
+         this.measureButton.visible = auto && usable;
+      }
       var text = this.autoReadoutText();
       this.detectAutoLabel.text = text;
       this.detectAutoLabel.visible = (text.length > 0);
@@ -2508,9 +2546,17 @@ var MeteorComposerDialog = class extends Dialog {
       if (this.detectMode !== "auto") {
          return "";
       }
+      if (this.measuredIsCurrent()) {
+         return this.measuredReadoutText();
+      }
+      if (this.measured !== null) {
+         return "Threshold, the frames or the mask changed since the night was "
+              + "measured. Measure Elong again.";
+      }
       var r = this.autoResult;
       if (r === null) {
-         return "Elong limit is read from the whole night when you press Run detection.";
+         return "Press Measure Elong to read the limit from the night, or Run "
+              + "detection to measure and detect in one go.";
       }
       if (r.mode === "fallback") {
          return "Elong >= " + r.value.toFixed(1) + " (the default): " + r.reason + ".";
@@ -2520,6 +2566,61 @@ var MeteorComposerDialog = class extends Dialog {
            + AUTO_ELONGATION.floor.toFixed(1) + " - "
            + AUTO_ELONGATION.ceiling.toFixed(1) + ")"
            + (r.reason.length > 0 ? ", " + r.reason : "") + ".";
+   }
+
+   // What a measurement depends on. Anything here changing makes the reading
+   // describe a different detection: Threshold changes the width of every
+   // blob, the frames and the mask change what is read at all.
+   measureKey() {
+      return JSON.stringify({ dir: this.registeredDir, k: this.thresholdSigma,
+                              mask: this.maskSpec(),
+                              cs: this.coordinateSystem });
+   }
+
+   measuredIsCurrent() {
+      return this.measured !== null && this.measured.key === this.measureKey();
+   }
+
+   // How many candidates the measured night gives at a limit. Counted from the
+   // candidates pass 1 kept, so it costs no reading; remembered, because the
+   // box asks again after every edit.
+   measuredCountAt(limit) {
+      var m = this.measured;
+      var key = limit.toFixed(1);
+      if (m.counts[key] === undefined) {
+         var n = 0;
+         for (var i = 0; i < m.raw.length; ++i) {
+            if (m.raw[i] !== null && m.raw[i] !== undefined) {
+               n += candidatesAtElongation(m.raw[i], limit).candidates.length;
+            }
+         }
+         m.counts[key] = n;
+      }
+      return m.counts[key];
+   }
+
+   measuredReadoutText() {
+      var r = this.measured.suggestion;
+      var head = (r.mode === "fallback")
+         ? "Measured: the default " + r.value.toFixed(1) + " (" + r.reason + ")."
+         : "Measured: Elong >= " + r.value.toFixed(1) + " suggested ("
+           + r.outliers + " trails stand out of " + r.population + " shapes; allowed "
+           + AUTO_ELONGATION.floor.toFixed(1) + " - " + AUTO_ELONGATION.ceiling.toFixed(1)
+           + ")" + (r.reason.length > 0 ? ", " + r.reason : "") + ".";
+      var steps = [AUTO_ELONGATION.floor, 5.0, AUTO_ELONGATION.ceiling];
+      var shown = [];
+      var chosen = Math.round(this.autoLimit * 10) / 10;
+      var seen = false;
+      for (var i = 0; i < steps.length; ++i) {
+         shown.push(steps[i].toFixed(1) + ": " + this.measuredCountAt(steps[i]));
+         if (steps[i] === chosen) {
+            seen = true;
+         }
+      }
+      if (!seen) {
+         shown.push(chosen.toFixed(1) + ": " + this.measuredCountAt(chosen));
+      }
+      return head + "  Candidates at Elong >= " + shown.join("   ") + ".";
    }
 
    // Written whenever it changes, like the mask: a setting that lives only until
@@ -3305,6 +3406,9 @@ var MeteorComposerDialog = class extends Dialog {
 
       this.session = null;
       this.detectionResults = null;
+      this.measured = null;
+      this.autoResult = null;
+      this.autoLimit = DEFAULT_OPTIONS.minElongation;
       this.displayed = [];
       this.currentRow = -1;
       this.dirty = false;
@@ -3546,6 +3650,7 @@ var MeteorComposerDialog = class extends Dialog {
             ? MASK_UNREADABLE
             : "Excluded: none";
          this.preview.setMask(null);
+         this.refreshMeasureState();
          return;
       }
       var fraction = maskExcludedFraction(mask);
@@ -3553,6 +3658,16 @@ var MeteorComposerDialog = class extends Dialog {
                             + "% of the frame";
       this.preview.setMask(haveFrame ? maskOverlayBitmap(mask, fw, fh) : null);
       this.persistMask();
+      this.refreshMeasureState();
+   }
+
+   // The mask is part of what a measurement depends on, so a change to it has
+   // to reach the Detect row. refreshMask runs while the dialog is still being
+   // built, before the row exists.
+   refreshMeasureState() {
+      if (this.elongCell && this.measured !== null) {
+         this.showDetectState();
+      }
    }
 
    // Every edit to the mask - a depth, a tilt, the CCW box, the radio pair, the
@@ -3668,7 +3783,11 @@ var MeteorComposerDialog = class extends Dialog {
       this.refreshMask();
    }
 
-   runDetection() {
+   // measureOnly: the Measure Elong button. Reads the night (pass 1) and stops
+   // there, leaving the suggestion in the Elong box and the candidates in
+   // memory (docs/adr/0004-measure-then-run.md). Run detection with Automatic
+   // on uses that reading if it is still current and makes it first if not.
+   runDetection(measureOnly) {
       if (this.registeredDir.length === 0) {
          (new MessageBox("Choose a directory of registered frames first.",
                          TITLE, StdIcon.Warning, StdButton.Ok)).execute();
@@ -3686,11 +3805,14 @@ var MeteorComposerDialog = class extends Dialog {
       // find would make recall measure nothing (docs/tests.md 5-2).
       var options = this.detectionOptions();
       var auto = (this.detectMode === "auto") && (this.mode !== MODE.GROUND_TRUTH);
+      if (measureOnly && !auto) {
+         return;
+      }
 
       // Verdicts name a candidate by frame and position within it. A different
       // limit renumbers them, and the verdicts would then point at other
       // candidates, so this is said before it happens and not after.
-      if (this.detectionWouldRenumber()) {
+      if (!measureOnly && this.detectionWouldRenumber()) {
          var answer = (new MessageBox(
             "The detection settings differ from the run these verdicts were made "
           + "against. Candidates will be numbered again, so the verdicts you "
@@ -3706,6 +3828,7 @@ var MeteorComposerDialog = class extends Dialog {
       this.cancelRequested = false;
       this.cancelDetectionButton.enabled = true;
       this.detectButton.enabled = false;
+      this.measureButton.enabled = false;
       var self = this;
 
       // One frame: read it, detect, and (when asked) measure each trail's
@@ -3769,93 +3892,137 @@ var MeteorComposerDialog = class extends Dialog {
                       options: options, mask: this.maskSpec(), frames: [] };
       var withCandidates = 0;
       var everyElongation = [];
+      var madeNow = false;
       var wanted = frames.length;
 
       if (auto) {
-         // Pass 1: every frame, at the lowest limit the automatic setting may
-         // reach, collecting the shape of everything found and keeping the
-         // candidates themselves, un-merged. Nothing is measured for colour
-         // yet: that needs pixels, and which frames need it is not known until
-         // the limit is.
-         var floorOptions = {};
-         for (var key in options) {
-            floorOptions[key] = options[key];
-         }
-         floorOptions.minElongation = AUTO_ELONGATION.floor;
-         floorOptions.collectElongations = true;
-         floorOptions.returnRaw = true;
-         var rawByFrame = [];
-         for (var a = 0; a < frames.length; ++a) {
-            if (this.cancelRequested) {
-               break;
+         if (!this.measuredIsCurrent()) {
+            // Pass 1: every frame, at the lowest limit the automatic setting
+            // may reach, collecting the shape of everything found and keeping
+            // the candidates themselves, un-merged. Nothing is measured for
+            // colour yet: that needs pixels, and which frames need it is not
+            // known until the limit is.
+            this.measured = null;
+            madeNow = true;
+            var floorOptions = {};
+            for (var key in options) {
+               floorOptions[key] = options[key];
             }
-            var first = detectFrame(frames[a], a, floorOptions, false);
-            results.frames.push(first.record);
-            rawByFrame.push(first.raw);
-            if (first.elongations !== null) {
-               for (var e = 0; e < first.elongations.length; ++e) {
-                  everyElongation.push(first.elongations[e]);
-               }
-            }
-            this.progressLabel.text = "Reading the night " + (a + 1) + " / "
-                                    + frames.length + "   (pass 1 of 2)";
-            CoreApplication.processEvents();
-         }
-         if (!this.cancelRequested) {
-            this.autoResult = autoElongation(everyElongation);
-            options.minElongation = this.autoResult.value;
-            results.options = options;
-            results.autoElongation = this.autoResult;
-            console.writeln("<end><cbr>MeteorComposer: automatic Elong limit "
-                            + this.autoResult.value.toFixed(2) + " (" + this.autoResult.mode
-                            + (this.autoResult.reason ? ", " + this.autoResult.reason : "")
-                            + "; " + this.autoResult.population + " shapes, "
-                            + this.autoResult.outliers + " outliers"
-                            + (this.autoResult.rawValue !== null
-                               ? ", read " + this.autoResult.rawValue.toFixed(2) : "") + ")");
-            this.showDetectState();
-            // The chosen limit is never below the lowest one pass 1 used (the
-            // setting is clamped to it), so every candidate at the chosen limit
-            // is among the ones pass 1 kept. Selecting and merging them again
-            // gives exactly what detecting at that limit would, without reading
-            // any frame.
-            var toMeasure = [];
-            for (var c = 0; c < results.frames.length; ++c) {
-               var raw = rawByFrame[c];
-               if (raw === null || raw === undefined) {
-                  results.frames[c].candidates = [];
-                  continue;
-               }
-               var at = candidatesAtElongation(raw, this.autoResult.value);
-               results.frames[c].candidates = at.candidates;
-               results.frames[c].fragmentsMerged = at.fragmentsMerged;
-               if (at.candidates.length > 0) {
-                  toMeasure.push(c);
-               }
-            }
-            rawByFrame = null;
-            // Pass 2: only the frames that ended up with a candidate are read
-            // again, and only to measure each trail's colour.
-            for (var m = 0; m < toMeasure.length; ++m) {
+            floorOptions.minElongation = AUTO_ELONGATION.floor;
+            floorOptions.collectElongations = true;
+            floorOptions.returnRaw = true;
+            var rawByFrame = [];
+            var records = [];
+            for (var a = 0; a < frames.length; ++a) {
                if (this.cancelRequested) {
                   break;
                }
-               var rec = results.frames[toMeasure[m]];
-               try {
-                  withFrame(this.registeredDir + "/" + rec.file, SCREEN_FACTOR,
-                     function (field, image) {
-                        attachColours(image, rec.candidates, SCREEN_FACTOR);
-                        return null;
-                     });
-               } catch (err) {
-                  rec.error = "" + err;
+               var first = detectFrame(frames[a], a, floorOptions, false);
+               records.push(first.record);
+               rawByFrame.push(first.raw);
+               if (first.elongations !== null) {
+                  for (var e = 0; e < first.elongations.length; ++e) {
+                     everyElongation.push(first.elongations[e]);
+                  }
                }
-               this.progressLabel.text = "Measuring candidates " + (m + 1) + " / "
-                                       + toMeasure.length + "   (pass 2 of 2)";
+               this.progressLabel.text = "Reading the night " + (a + 1) + " / "
+                                       + frames.length
+                                       + (measureOnly ? "" : "   (pass 1 of 2)");
                CoreApplication.processEvents();
             }
-            withCandidates = toMeasure.length;
+            if (!this.cancelRequested) {
+               var suggestion = autoElongation(everyElongation);
+               this.measured = { key: this.measureKey(), records: records,
+                                 raw: rawByFrame, suggestion: suggestion,
+                                 counts: {}, frameCount: frames.length };
+               this.autoResult = suggestion;
+               this.autoLimit = suggestion.value;
+               console.writeln("<end><cbr>MeteorComposer: automatic Elong limit "
+                               + suggestion.value.toFixed(2) + " (" + suggestion.mode
+                               + (suggestion.reason ? ", " + suggestion.reason : "")
+                               + "; " + suggestion.population + " shapes, "
+                               + suggestion.outliers + " outliers"
+                               + (suggestion.rawValue !== null
+                                  ? ", read " + suggestion.rawValue.toFixed(2) : "") + ")");
+            }
          }
+         if (this.cancelRequested) {
+            this.cancelDetectionButton.enabled = false;
+            this.detectButton.enabled = true;
+            this.measureButton.enabled = true;
+            this.progressLabel.text = measureOnly
+               ? "Cancelled. A measurement is kept only when it finishes."
+               : "Cancelled. An automatic run is kept only when it finishes.";
+            this.showDetectState();
+            return;
+         }
+         if (measureOnly) {
+            this.cancelDetectionButton.enabled = false;
+            this.detectButton.enabled = true;
+            this.measureButton.enabled = true;
+            this.progressLabel.text = "Measured " + frames.length
+               + " frames. Nothing is selected yet: press Run detection.";
+            this.showDetectState();
+            return;
+         }
+         // The box's limit, which is the suggestion unless it was typed over.
+         var chosen = this.autoLimit;
+         options.minElongation = chosen;
+         var used = {};
+         for (var uk in this.measured.suggestion) {
+            used[uk] = this.measured.suggestion[uk];
+         }
+         used.used = chosen;
+         results.options = options;
+         results.autoElongation = used;
+         this.showDetectState();
+         // The limit is never below the lowest one pass 1 used (the box will
+         // not go under it), so every candidate at the limit is among the ones
+         // pass 1 kept. Selecting and merging them again gives exactly what
+         // detecting at that limit would, without reading any frame. Copied,
+         // because the reading is kept for the next run and colours are
+         // attached to what is selected here.
+         var toMeasure = [];
+         for (var c = 0; c < this.measured.records.length; ++c) {
+            var rec0 = this.measured.records[c];
+            var recCopy = {};
+            for (var fk in rec0) {
+               recCopy[fk] = rec0[fk];
+            }
+            recCopy.candidates = [];
+            results.frames.push(recCopy);
+            var raw = this.measured.raw[c];
+            if (raw === null || raw === undefined) {
+               continue;
+            }
+            var at = candidatesAtElongation(raw, chosen);
+            recCopy.candidates = JSON.parse(JSON.stringify(at.candidates));
+            recCopy.fragmentsMerged = at.fragmentsMerged;
+            if (at.candidates.length > 0) {
+               toMeasure.push(c);
+            }
+         }
+         // Pass 2: only the frames that ended up with a candidate are read
+         // again, and only to measure each trail's colour.
+         for (var m = 0; m < toMeasure.length; ++m) {
+            if (this.cancelRequested) {
+               break;
+            }
+            var rec = results.frames[toMeasure[m]];
+            try {
+               withFrame(this.registeredDir + "/" + rec.file, SCREEN_FACTOR,
+                  function (field, image) {
+                     attachColours(image, rec.candidates, SCREEN_FACTOR);
+                     return null;
+                  });
+            } catch (err) {
+               rec.error = "" + err;
+            }
+            this.progressLabel.text = "Measuring candidates " + (m + 1) + " / "
+                                    + toMeasure.length + (madeNow ? "   (pass 2 of 2)" : "");
+            CoreApplication.processEvents();
+         }
+         withCandidates = toMeasure.length;
       } else {
          for (var i = 0; i < frames.length; ++i) {
             if (this.cancelRequested) {
@@ -3875,6 +4042,7 @@ var MeteorComposerDialog = class extends Dialog {
 
       this.cancelDetectionButton.enabled = false;
       this.detectButton.enabled = true;
+      this.measureButton.enabled = true;
 
       // A cancelled automatic run is not kept. Its frames were detected at the
       // lowest limit the setting may reach or at the chosen one, depending on
@@ -5530,6 +5698,7 @@ var MeteorComposerDialog = class extends Dialog {
    updateEnabled() {
       var hasSession = this.session !== null;
       this.detectButton.enabled = this.registeredDir.length > 0;
+      this.measureButton.enabled = this.registeredDir.length > 0;
       // Locked once there are results. Detection, screening and compositing
       // all have to happen in one coordinate system, and results carry theirs
       // with them; switching underneath them would leave candidates found in

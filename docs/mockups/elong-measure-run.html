@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>MeteorComposer Elong の測定と検出の分離 画面イメージ（実装前の合意用）</title>
+<style>
+ body{font:13px -apple-system,Helvetica,sans-serif;background:#e9e9e9;color:#222;margin:0;padding:20px}
+ h1{font-size:16px;margin:0 0 4px} .lead{color:#555;margin:0 0 14px;max-width:880px;line-height:1.55}
+ .tabs{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap} .tabs button{padding:6px 12px;border:1px solid #aaa;background:#f7f7f7;border-radius:6px;cursor:pointer;font-size:12px}
+ .tabs button.on{background:#2f6fdb;color:#fff;border-color:#2f6fdb}
+ .wrap{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
+ .dlg{width:880px;max-width:100%;overflow-x:auto;background:#ececec;border:1px solid #9a9a9a;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:12px}
+ .titlebar{font-weight:600;text-align:center;margin:-2px 0 10px;color:#444}
+ fieldset{border:1px solid #b5b5b5;border-radius:6px;margin:0;padding:10px 12px 12px;background:#f2f2f2}
+ legend{padding:0 6px;color:#333;font-weight:600}
+ .row{display:flex;align-items:center;gap:8px;margin:6px 0;white-space:nowrap}.edit{overflow:hidden;text-overflow:ellipsis}
+ .lab{width:58px;text-align:right;color:#333} .dim{color:#999}
+ .edit{flex:1;background:#fff;border:1px solid #b9b9b9;border-radius:4px;padding:3px 6px;color:#666}
+ .btn{border:1px solid #aaa;background:linear-gradient(#fff,#e4e4e4);border-radius:5px;padding:3px 10px}
+ .btn.off{color:#aaa;background:#eee;border-color:#ccc}
+ .spin{display:inline-block;min-width:58px;background:#fff;border:1px solid #b9b9b9;border-radius:4px;padding:2px 6px;text-align:right}
+ .spin.off{background:#f0f0f0;color:#aaa;border-color:#d0d0d0}
+ .hl{outline:2px solid #e8590c;outline-offset:3px;border-radius:6px;padding:6px 4px;margin:2px -4px}
+ .badge{display:inline-block;background:#e8590c;color:#fff;border-radius:9px;font-size:11px;padding:1px 8px;margin-left:6px}
+ .note{background:#fff8e1;border:1px solid #f0d27a;border-radius:6px;padding:7px 10px;margin:8px 0 0;color:#5a4500;line-height:1.5;white-space:normal}
+ .note.red{background:#fdecea;border-color:#f1a9a0;color:#7a1f14}
+ .bar{height:10px;width:180px;background:#ddd;border:1px solid #bbb;border-radius:5px;overflow:hidden;display:inline-block;vertical-align:middle}
+ .bar i{display:block;height:100%;background:#2f6fdb}
+ table.cnt{border-collapse:collapse;margin:2px 0 0 66px}table.cnt td{border:1px solid #c9c9c9;padding:2px 10px;background:#fff;text-align:right}
+ table.cnt td.cur{background:#ffe9c7;font-weight:600}
+ .side{width:330px;line-height:1.6}.side h2{font-size:13px;margin:0 0 4px}.side ul{margin:0 0 12px;padding-left:18px}
+ .cmp{margin-top:18px;max-width:880px;background:#fff;border:1px solid #bbb;border-radius:8px;padding:12px 16px;line-height:1.6}
+ .cmp table{border-collapse:collapse;width:100%}.cmp td,.cmp th{border:1px solid #ccc;padding:5px 8px;text-align:left;vertical-align:top}
+</style></head><body>
+<h1>MeteorComposer Elong の測定と検出の分離 — 画面イメージ（案）</h1>
+<p class="lead">Ian さんの要望（「Elong の算出」と「検出の実行」を 1 つの処理にまとめず、算出の結果を見て決められるように）への案です。<b>Detect を Automatic にしたときだけ</b>、ボタンが 2 つになります。<b>Manual は今のまま</b>です。上のボタンで状態を切り替えて見られます。オレンジの枠が、今回変わる部分です。</p>
+<div class="tabs" id="tabs">
+ <button data-s="manual" class="on">1. 手動（変更なし）</button>
+ <button data-s="auto0">2. 自動・測定の前</button>
+ <button data-s="meas">3. 測定中</button>
+ <button data-s="auto1">4. 測定の後（決める）</button>
+ <button data-s="edit">5. 値を書き換えたとき</button>
+ <button data-s="stale">6. Threshold を変えたとき</button>
+ <button data-s="oneclick">7. 測らずに Run を押したとき</button>
+</div>
+<div class="wrap">
+<div class="dlg">
+ <div class="titlebar">MeteorComposer（版は未定）</div>
+ <fieldset><legend>Source / Destination</legend>
+  <div class="row"><span class="lab">Frames:</span><span class="edit">/Volumes/…/registered/Light_BIN-1_6024x4024_EXPOSURE-13.00s_FILTER-NoFilter_RGB</span><span class="btn">Browse...</span></div>
+  <div class="row"><span class="lab">Mask:</span>◉ Edges &nbsp;（省略。今のまま）</div>
+  <div class="hl">
+   <div class="row"><span class="lab">Detect:</span>
+     <label>◉ <span id="rMan">Manual</span></label> &nbsp; <label>○ <span id="rAuto">Automatic</span></label>
+     &nbsp;&nbsp;Elong ≥ <span class="spin" id="spShape">6.0</span>
+     &nbsp;Threshold: <span class="spin" id="spBright">5.0</span> sigma <span class="btn">Defaults</span>
+     <span class="badge">変更</span></div>
+   <div class="row" id="autoRow"><span class="lab"></span><span id="autoText" class="dim"></span></div>
+   <div id="cntArea"></div>
+   <div class="row"><span class="lab"></span><span class="btn" id="bMeasure" style="display:none">Measure Elong</span><span class="btn" id="bRun">Run detection</span><span class="btn">Load results...</span><span id="progress" class="dim">No detection results loaded.</span><span class="btn off" style="margin-left:auto">Cancel</span></div>
+  </div>
+  <div id="noteArea"></div>
+ </fieldset>
+</div>
+<div class="side" id="side"></div>
+</div>
+
+<div class="cmp">
+ <b>案の骨子</b>
+ <ul>
+  <li><b>Measure Elong</b> は、今の「1 段目」だけを行います（全フレームを読み、形の分布を集める）。終わると、算出した値が <b>Elong ≥ の欄に入り</b>、欄が編集できるようになります。</li>
+  <li><b>Run detection</b> は、欄の値で候補を選び、色を測る「2 段目」だけを行います。<b>1 段目の結果は、メモリに残してあります</b>（もともと残している）。そのため、値を変えて何度でも、フレームを読み直さずに試せます（目安は数十秒）。</li>
+  <li>測らずに <b>Run detection</b> を押すと、今までどおり「測定 → 検出」を続けて行います（ボタン 1 つで済ませたい人のため）。</li>
+  <li>下限は 4.0 まで。1 段目が 4.0 で読んでいるためで、これより低くはできません（今の仕様のまま）。</li>
+ </ul>
+ <b>他の案との比較</b>
+ <table>
+  <tr><th></th><th>A. 2 つのボタン（この案）</th><th>B. 「測定のあとで止まる」チェック</th><th>C. 現状のまま</th></tr>
+  <tr><td>操作</td><td>Measure で止まり、値を見て Run</td><td>Run を押すと測定後に確認ダイアログ（「この値で進む／別の値」）</td><td>1 つのボタンで両方</td></tr>
+  <tr><td>長所</td><td>止まる場所が画面に見える。何度でも Run し直せる</td><td>ボタンが増えない</td><td>変更なし</td></tr>
+  <tr><td>短所</td><td>ボタンが 1 つ増える</td><td>ダイアログは一度きりで、値を変えて試し直しにくい</td><td>Ian さんの困りごとが残る</td></tr>
+ </table>
+ <p>推奨は <b>A</b> です。「値を変えて試し直せる」ことが、Ian さんの困りごと（測った値が望みでなかったとき、全体をもう一度回すことになる）を直接解決します。</p>
+</div>
+<script>
+var S={
+ manual:{auto:false,title:"手動のときは、今の画面と同じです。Measure Elong は出ません。",
+  side:["手動は、今までどおり 1 つのボタン（Run detection）で、Elong ≥ と Threshold の値のまま検出します。","画面に変更はありません。"]},
+ auto0:{auto:true,measure:true,runOn:true,text:"Elong limit has not been measured yet. Press Measure Elong, or Run detection to do both.",spin:"6.0",spinOff:true,
+  side:["Automatic にすると、ボタンが 2 つになります。","Elong ≥ の欄は、測るまで使えません。","測らずに Run detection を押すと、これまでどおり続けて行います（7 の状態）。"]},
+ meas:{auto:true,measure:true,runOn:false,measOn:false,text:"Measuring the night...",spin:"6.0",spinOff:true,prog:"Reading the night 212 / 654 (Measure Elong)",bar:32,
+  side:["測定中は、全フレームを下限 4.0 で読んでいます（今の 1 段目）。Cancel で止められます。","この間は、Run detection も押せません。"]},
+ auto1:{auto:true,measure:true,runOn:true,text:"Measured: Elong ≥ 6.0 suggested (31 trails stand out of 1 204 shapes; allowed 4.0 - 6.0). The value is in the box: keep it, or type another.",spin:"6.0",cnt:[["4.0",924],["5.0",428],["6.0",364]],cur:"6.0",prog:"Measured 654 frames in 7.4 min. Nothing is selected yet.",
+  side:["測定が終わると、<b>算出した値が欄に入り、書き換えられます</b>（Ian さんのデータなら、6.0 に収まったことがここで分かります）。","<b>下の表</b>は、限界を変えたときの候補数です。1 段目の結果から数えるだけなので、一瞬で出ます。「4.0 にすると約 2.5 倍に増える」と、押す前に分かります。","この状態で Run detection を押すと、選んで色を測るだけなので、短く済みます。"]},
+ edit:{auto:true,measure:true,runOn:true,text:"Measured: Elong ≥ 6.0 suggested. You changed it to 5.0.",spin:"5.0",cnt:[["4.0",924],["5.0",428],["6.0",364]],cur:"5.0",prog:"Measured 654 frames in 7.4 min. Nothing is selected yet.",
+  side:["欄を書き換えると、表の該当行が追随します。","4.0〜6.0 の範囲を出ると、赤字で知らせます（今の入力検査と同じ）。","Run detection を押すと、5.0 で選び直し、色を測ります。もう一度別の値で押しても、フレームは読み直しません。"]},
+ stale:{auto:true,measure:true,runOn:true,text:"Threshold changed since the measurement. Measure Elong again.",spin:"6.0",spinOff:true,stale:true,prog:"The measurement no longer applies.",
+  note:"Threshold を変えると、塊の幅が変わるので、測定の結果は使えません（ADR 0003 の「Threshold を下げると輪郭が太る」と同じ理由）。Frames・Mask・System を変えたときも同じです。Elong ≥ の欄は使えなくなり、もう一度 Measure Elong を押すことになります。",
+  side:["古い測定で選び直すと、嘘の結果になります。だから、<b>測定の前提を変えたら、欄を閉じて測り直しを促します</b>。","Manual に戻せば、そのまま Elong ≥ を入力して Run detection できます。"]},
+ oneclick:{auto:true,measure:true,runOn:true,text:"Measuring and detecting in one go (nothing was measured yet).",spin:"6.0",spinOff:true,prog:"Reading the night 212 / 654 (pass 1 of 2)",bar:32,
+  side:["Measure Elong を使わずに Run detection を押した場合は、<b>今までと同じ動き</b>です（測定 → そのまま検出）。","1 つのボタンで済ませたい人の手順は、変わりません。"]}
+};
+function esc(s){return s}
+function show(k){
+ var s=S[k];document.querySelectorAll('#tabs button').forEach(function(b){b.className=b.dataset.s===k?'on':''});
+ document.getElementById('rMan').parentNode.firstChild.nodeValue=s.auto?'○ ':'◉ ';
+ document.getElementById('rAuto').parentNode.firstChild.nodeValue=s.auto?'◉ ':'○ ';
+ var sp=document.getElementById('spShape');sp.textContent=s.spin||'6.0';sp.className='spin'+(s.spinOff?' off':'');
+ document.getElementById('spBright').className='spin'+((k==='stale')?'':'');document.getElementById('spBright').textContent=(k==='stale')?'4.0':'5.0';
+ document.getElementById('autoText').textContent=s.auto?s.text:'';
+ document.getElementById('bMeasure').style.display=s.measure?'':'none';
+ document.getElementById('bMeasure').className='btn'+((s.measOn===false)?' off':'');
+ document.getElementById('bRun').className='btn'+((s.runOn===false)?' off':'');
+ document.getElementById('progress').textContent=s.prog||'No detection results loaded.';
+ if(s.bar){document.getElementById('progress').innerHTML='<span class="bar"><i style="width:'+s.bar+'%"></i></span> '+s.prog}
+ var ca=document.getElementById('cntArea');ca.innerHTML='';
+ if(s.cnt){var t='<table class="cnt"><tr><td style="border:none;background:none;text-align:left">Elong ≥</td>';
+  s.cnt.forEach(function(c){t+='<td class="'+(c[0]===s.cur?'cur':'')+'">'+c[0]+'</td>'});t+='</tr><tr><td style="border:none;background:none;text-align:left">candidates（例）</td>';
+  s.cnt.forEach(function(c){t+='<td class="'+(c[0]===s.cur?'cur':'')+'">'+c[1]+'</td>'});ca.innerHTML=t+'</tr></table>';}
+ document.getElementById('noteArea').innerHTML=s.note?'<div class="note red">'+s.note+'</div>':(s.title?'<div class="note">'+s.title+'</div>':'');
+ document.getElementById('side').innerHTML='<h2>この状態の説明</h2><ul>'+s.side.map(function(x){return '<li>'+x+'</li>'}).join('')+'</ul>';
+}
+document.getElementById('tabs').onclick=function(e){if(e.target.dataset.s)show(e.target.dataset.s)};
+show('manual');
+</script></body></html>
