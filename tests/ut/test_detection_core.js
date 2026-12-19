@@ -903,6 +903,45 @@ suite("candidatesAtElongation: selecting again equals detecting again", function
 
 
 
+suite("core elongation: a bright trail's glow does not count against it", function () {
+   // A narrow bright trail inside a wide faint glow, the way a bright meteor
+   // reads once thresholded: the outline takes in the glow and is wide, the core
+   // does not. (Measured on real frames: outlined at 4.7, core at 9.0.)
+   function glowTrail() {
+      var f = syn.makeField(200, 100, 0);
+      syn.addGaussianNoise(f, 0.002, 5);
+      syn.addLine(f, 40, 50, 70, 50, 9, 0.03);
+      syn.addLine(f, 40, 50, 70, 50, 1.5, 1.0);
+      return f;
+   }
+   var opts = { minElongation: 6, minLength: 10, minPixels: 12 };
+   var withCore = core.detectCandidates(glowTrail(), opts);
+   ok(withCore.candidates.length === 1, "found with the core test (" + withCore.candidates.length + ")");
+   var c = withCore.candidates[0];
+   ok(c.elongation < 6, "its outline is below the limit (" + c.elongation.toFixed(2) + ")");
+   ok(c.coreElongation >= 10, "its core is at least the core limit (" + c.coreElongation.toFixed(2) + ")");
+   var without = core.detectCandidates(glowTrail(), {
+      minElongation: 6, minLength: 10, minPixels: 12, minCoreElongation: 1e9 });
+   ok(without.candidates.length === 0, "and it is lost without the core test");
+
+   // Something round and bright must not come through the new door.
+   var blob = syn.makeField(120, 80, 0);
+   syn.addGaussianNoise(blob, 0.002, 7);
+   syn.addLine(blob, 50, 40, 54, 40, 7, 1.0);
+   ok(core.detectCandidates(blob, opts).candidates.length === 0, "a bright round blob is still not a candidate");
+
+   // Selecting again at another limit agrees with detecting again, core test included.
+   var low = core.detectCandidates(glowTrail(), { minElongation: 4, minLength: 10, minPixels: 12, returnRaw: true });
+   [4.0, 5.0, 6.0].forEach(function (limit) {
+      var direct = core.detectCandidates(glowTrail(), { minElongation: limit, minLength: 10, minPixels: 12 });
+      var again = core.candidatesAtElongation(low.raw, limit);
+      ok(JSON.stringify(again.candidates) === JSON.stringify(direct.candidates),
+         "limit " + limit + ": selecting again equals detecting again (" + again.candidates.length + ")");
+   });
+});
+
+
+
 console.log("\n============================================");
 console.log("passed: " + passed + "  failed: " + failed);
 if (failed > 0) {

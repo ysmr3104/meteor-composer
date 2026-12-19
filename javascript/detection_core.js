@@ -495,6 +495,18 @@ var DEFAULT_OPTIONS = {
    minElongation: 6.0,    // stars sit near 1; a meteor is tens to hundreds
    minLength: 10.0,       // in samples of the working (downsampled) field
 
+   // A second way through the shape test, for bright trails. Thresholding
+   // outlines a trail together with the glow around it, and the brighter the
+   // trail the wider the outline: the length stays, the width grows, and the
+   // elongation falls below minElongation although nobody would call it round.
+   // The CORE - the samples within coreFraction of the way from the threshold up
+   // to the component's own peak - keeps the trail's shape, so a component whose
+   // core is at least minCoreElongation elongated passes too. Measured: a trail
+   // outlined at 4.7 had a core at 9.0, and one outlined at 4.1 a core at 18.
+   minCoreElongation: 10.0,
+   coreFraction: 0.5,
+   coreMinPixels: 4,      // fewer than this and the core has no shape to measure
+
    // Keep the samples that hold no data out of the background model and the
    // statistics. WBPP leaves them wherever registration moved a frame off the
    // canvas; see noDataMask for what including them costs.
@@ -662,6 +674,32 @@ function edgeContact(pixels, usable, width, height, reach) {
 //
 // mask, if given, is a Uint8Array of the same length as field.data where 0
 // marks samples to exclude. It is applied before the statistics are computed.
+// The elongation of a component's core: the samples at least coreFraction of
+// the way from the threshold level up to the component's own peak. 0 when the
+// core is too small to have a shape. See DEFAULT_OPTIONS.minCoreElongation.
+function coreElongationOf(pixels, data, width, level, opt) {
+   var peak = -Infinity;
+   var i, v;
+   for (i = 0; i < pixels.length; ++i) {
+      v = data[pixels[i].y * width + pixels[i].x];
+      if (v > peak) {
+         peak = v;
+      }
+   }
+   var cut = level + opt.coreFraction * (peak - level);
+   var core = [];
+   for (i = 0; i < pixels.length; ++i) {
+      if (data[pixels[i].y * width + pixels[i].x] >= cut) {
+         core.push(pixels[i]);
+      }
+   }
+   if (core.length < opt.coreMinPixels) {
+      return 0;
+   }
+   var cm = computeMoments(core, true);
+   return cm === null ? 0 : cm.elongation;
+}
+
 function detectCandidates(field, options, mask) {
    var opt = mergeDetectionOptions(options);
 
@@ -714,10 +752,18 @@ function detectCandidates(field, options, mask) {
          continue;
       }
       var ends = computeEndpoints(pixels, m);
-      if (m.elongation < opt.minElongation || ends.length < opt.minLength) {
+      if (ends.length < opt.minLength) {
+         continue;
+      }
+      var coreElongation = coreElongationOf(pixels, flat.data, field.width,
+                                            th.level, opt);
+      if (m.elongation < opt.minElongation && coreElongation < opt.minCoreElongation) {
          continue;
       }
       candidates.push({
+         // Kept so a later pass can apply the same test at another limit
+         // (candidatesAtElongation) without reading the frame again.
+         coreElongation: coreElongation,
          cx: m.cx, cy: m.cy,
          x0: ends.x0, y0: ends.y0,
          x1: ends.x1, y1: ends.y1,
@@ -868,10 +914,12 @@ function autoElongation(elongations) {
 //
 // Only valid from a limit at or below `minElongation`: a component that failed
 // the lower limit is not in `raw` to be found.
-function candidatesAtElongation(raw, minElongation) {
+function candidatesAtElongation(raw, minElongation, minCoreElongation) {
+   var coreLimit = (minCoreElongation === undefined)
+      ? DEFAULT_OPTIONS.minCoreElongation : minCoreElongation;
    var kept = [];
    for (var i = 0; i < raw.length; ++i) {
-      if (raw[i].elongation >= minElongation) {
+      if (raw[i].elongation >= minElongation || raw[i].coreElongation >= coreLimit) {
          kept.push(raw[i]);
       }
    }
