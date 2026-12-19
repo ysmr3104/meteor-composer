@@ -3407,6 +3407,7 @@ var MeteorComposerDialog = class extends Dialog {
       this.session = null;
       this.detectionResults = null;
       this.measured = null;
+      this.autoResult = null;
       this.autoLimit = DEFAULT_OPTIONS.minElongation;
       this.displayed = [];
       this.currentRow = -1;
