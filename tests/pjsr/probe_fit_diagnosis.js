@@ -43,7 +43,7 @@
 #include "../../javascript/trail_mask.js"
 #include "../../javascript/composition.js"
 
-var DATA_ROOT = "/Volumes/main_SSD/pi_works/meteor-composer-test/test-sky";
+var DATA_ROOT = "/Volumes/main_SSD/pi_test_data/meteor-composer-test/test-sky";
 var GROUP = "Light_BIN-1_6024x4024_EXPOSURE-13.00s_FILTER-NoFilter_RGB";
 var REGISTERED_DIR = DATA_ROOT + "/registered/" + GROUP;
 var MASTER_PATH = DATA_ROOT

@@ -37,7 +37,7 @@
 // `require`, which does not exist.
 #include "../../javascript/candidate_ops.js"
 
-var DATA_ROOT = "/Volumes/main_SSD/pi_works/meteor-composer-test/test-sky";
+var DATA_ROOT = "/Volumes/main_SSD/pi_test_data/meteor-composer-test/test-sky";
 var GROUP = "Light_BIN-1_6024x4024_EXPOSURE-13.00s_FILTER-NoFilter_RGB";
 var REGISTERED_DIR = DATA_ROOT + "/registered/" + GROUP;
 
