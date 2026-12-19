@@ -5,8 +5,8 @@
       <brief_description>Detect, screen and composite meteors in PixInsight</brief_description>
    </description>
    <platform os="all" arch="noarch" version="1.9.4:9.9.9">
-      <package fileName="MeteorComposer-1.3.2.zip"
-               sha1="fc3fc5a0190402366ca1580b4bbfbf103a8b283b"
+      <package fileName="MeteorComposer-1.4.0.zip"
+               sha1="306bd636ad6c34c87b70912443e2ee2812bfb6c4"
                type="script"
                releaseDate="20261219">
          <title>MeteorComposer</title>
