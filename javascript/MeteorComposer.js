@@ -19,7 +19,7 @@
 // Console.
 //============================================================================
 
-#define VERSION "1.3.1"
+#define VERSION "1.3.2"
 #define TITLE   "MeteorComposer"
 
 #include "paths.js"

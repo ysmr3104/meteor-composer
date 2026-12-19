@@ -236,7 +236,7 @@ PixInsight の起動には数十秒かかり、ライセンス状態や GUI の�
 **2 つある。座標系が違うので、両方でないと測れないことがある。**
 
 ```
-/Volumes/main_SSD/pi_works/meteor-composer-test/
+/Volumes/main_SSD/pi_test_data/meteor-composer-test/
 ├── test-sky/      追尾（空基準）  2026-08-12 ペルセウス座・自分の夜
 └── test-ground/   固定（地上基準）提供データ
 ```
@@ -278,7 +278,7 @@ PixInsight の起動には数十秒かかり、ライセンス状態や GUI の�
 ##### ディレクトリ構成とファイル名
 
 ```
-/Volumes/main_SSD/pi_works/meteor-composer-test/test-sky/
+/Volumes/main_SSD/pi_test_data/meteor-composer-test/test-sky/
 ├── answer/                              目視で確認した正解（JPG・9件）
 │   └── pct-2026-08-12_011807_ILCE-7M3_DSC05001.JPG
 └── registered/

@@ -4,7 +4,7 @@
 #include "../../javascript/detection_core.js"
 #include "../../javascript/candidate_ops.js"
 
-var DATA = "/Volumes/main_SSD/pi_works/meteor-composer-test/test-sky";
+var DATA = "/Volumes/main_SSD/pi_test_data/meteor-composer-test/test-sky";
 var GROUP = "Light_BIN-1_6024x4024_EXPOSURE-13.00s_FILTER-NoFilter_RGB";
 var OUT = "/tmp/crops";
 var F = 8;
